@@ -76,6 +76,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.BuildConfig
 import com.example.R
 import com.example.ui.components.GlassCard
@@ -109,6 +111,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val simpleMode = LocalSimpleMode.current
     var showThemeSheet by remember { mutableStateOf(false) }
+    var showLiquidGlassLab by remember { mutableStateOf(false) }
     val powerManager = remember { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }
     val isBatteryUnrestricted = remember(context) {
         powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
@@ -287,6 +290,69 @@ fun SettingsScreen(
                 }
             }
         }
+        }
+
+        item {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                borderColor = HoloViolet.copy(alpha = 0.45f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showLiquidGlassLab = true }
+                        .padding(16.dp)
+                        .testTag("liquid_glass_lab_card"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .background(HoloViolet.copy(alpha = 0.16f), CircleShape)
+                                .border(1.dp, HoloViolet.copy(alpha = 0.45f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = "Liquid Glass Lab",
+                                tint = HoloViolet,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Liquid Glass Lab",
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.5.sp
+                            )
+                            Text(
+                                text = "AGSL RuntimeShader & Optics Playground",
+                                color = TextSecondary,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(HoloViolet.copy(alpha = 0.15f))
+                            .border(1.dp, HoloViolet.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "AGSL",
+                            color = HoloViolet,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.8.sp
+                        )
+                    }
+                }
+            }
         }
 
         item {
@@ -583,6 +649,18 @@ fun SettingsScreen(
             onSelectTheme = { style -> viewModel.setThemeStyle(style) },
             onDismiss = { showThemeSheet = false }
         )
+    }
+
+    if (showLiquidGlassLab) {
+        Dialog(
+            onDismissRequest = { showLiquidGlassLab = false },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            LiquidGlassLabScreen(onBack = { showLiquidGlassLab = false })
+        }
     }
 }
 
