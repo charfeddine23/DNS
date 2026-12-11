@@ -97,6 +97,8 @@ fun UpdateDialog(
     updateState: UpdateDownloadState,
     onStartDownload: (GitHubReleaseInfo) -> Unit,
     onInstallApk: (File) -> Unit,
+    onExportAndUninstall: (File, GitHubReleaseInfo) -> Unit,
+    onOpenBrowserDownload: (GitHubReleaseInfo) -> Unit,
     onRetryCheck: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -117,6 +119,7 @@ fun UpdateDialog(
             is UpdateDownloadState.Available -> updateState.release.tagName
             is UpdateDownloadState.Downloading -> updateState.release.tagName
             is UpdateDownloadState.ReadyToInstall -> updateState.release.tagName
+            is UpdateDownloadState.SignatureMismatch -> updateState.release.tagName
             is UpdateDownloadState.Error -> updateState.release?.tagName
             else -> null
         }
@@ -498,6 +501,84 @@ fun UpdateDialog(
                                             onClick = { onInstallApk(updateState.apkFile) },
                                             modifier = Modifier.testTag("install_apk_btn")
                                         )
+                                    }
+
+                                    is UpdateDownloadState.SignatureMismatch -> {
+                                        Text(
+                                            text = stringResource(R.string.update_title_sig_mismatch),
+                                            color = UpdateTextPrimary,
+                                            fontSize = 20.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center
+                                        )
+
+                                        Spacer(modifier = Modifier.height(10.dp))
+
+                                        Text(
+                                            text = stringResource(R.string.update_desc_sig_mismatch),
+                                            color = UpdateTextSecondary,
+                                            fontSize = 13.5.sp,
+                                            lineHeight = 20.sp,
+                                            textAlign = TextAlign.Center
+                                        )
+
+                                        if (updateState.installedCertShort.isNotBlank() &&
+                                            updateState.archiveCertShort.isNotBlank()
+                                        ) {
+                                            Spacer(modifier = Modifier.height(12.dp))
+                                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .background(UpdateCardInner)
+                                                        .border(
+                                                            width = 1.dp,
+                                                            color = UpdateCrimson.copy(alpha = 0.35f),
+                                                            shape = RoundedCornerShape(14.dp)
+                                                        )
+                                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(
+                                                            R.string.update_cert_comparison_fmt,
+                                                            updateState.installedCertShort,
+                                                            updateState.archiveCertShort
+                                                        ),
+                                                        color = UpdateCrimsonText,
+                                                        fontSize = 11.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        textAlign = TextAlign.Center
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Spacer(modifier = Modifier.height(20.dp))
+
+                                        LuxuryCrimsonButton(
+                                            text = stringResource(R.string.update_save_and_uninstall_btn),
+                                            onClick = {
+                                                onExportAndUninstall(updateState.apkFile, updateState.release)
+                                            },
+                                            modifier = Modifier.testTag("save_and_uninstall_btn")
+                                        )
+
+                                        Spacer(modifier = Modifier.height(8.dp))
+
+                                        TextButton(
+                                            onClick = { onOpenBrowserDownload(updateState.release) },
+                                            modifier = Modifier.testTag("open_browser_update_btn")
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.update_open_browser_btn),
+                                                color = UpdateCrimsonText,
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
                                     }
 
                                     is UpdateDownloadState.Error -> {

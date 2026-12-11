@@ -1,12 +1,16 @@
 package com.example.utils
 
 import android.content.ClipData
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
@@ -62,6 +66,13 @@ sealed interface UpdateDownloadState {
         val speedBytesPerSec: Long = 0L
     ) : UpdateDownloadState
     data class ReadyToInstall(val apkFile: File, val release: GitHubReleaseInfo) : UpdateDownloadState
+    data class SignatureMismatch(
+        val apkFile: File,
+        val release: GitHubReleaseInfo,
+        val reason: String,
+        val installedCertShort: String = "",
+        val archiveCertShort: String = ""
+    ) : UpdateDownloadState
     data class Error(val message: String, val release: GitHubReleaseInfo? = null) : UpdateDownloadState
 }
 
@@ -565,16 +576,20 @@ object UpdateManager {
      * reporting continuous progress (time + byte throttled even when Content-Length is unknown),
      * supporting coroutine cancellation, automatic retry, and HttpURLConnection fallback.
      */
+    internal fun sanitizeApkFileName(rawName: String): String {
+        return rawName
+            .ifBlank { "Vortex-DNS-update.apk" }
+            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            .let { if (it.endsWith(".apk", ignoreCase = true)) it else "$it.apk" }
+    }
+
     suspend fun downloadApk(
         context: Context,
         release: GitHubReleaseInfo,
         onProgress: (progressPercent: Int, downloadedBytes: Long, totalBytes: Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         val updatesDir = resolveUpdatesDir(context)
-        val safeFileName = release.apkAssetName
-            .ifBlank { "Vortex-DNS-update.apk" }
-            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
-            .let { if (it.endsWith(".apk", ignoreCase = true)) it else "$it.apk" }
+        val safeFileName = sanitizeApkFileName(release.apkAssetName)
         val canonicalDir = updatesDir.canonicalPath
         val targetFile = File(updatesDir, safeFileName)
         val partFile = File(updatesDir, "$safeFileName.part")
@@ -917,7 +932,41 @@ object UpdateManager {
 
     sealed interface ApkCompatibilityResult {
         data object Compatible : ApkCompatibilityResult
+        data class SignatureMismatch(
+            val reason: String,
+            val installedCertShort: String = "",
+            val archiveCertShort: String = ""
+        ) : ApkCompatibilityResult
         data class Incompatible(val reason: String) : ApkCompatibilityResult
+    }
+
+    internal data class SigningCertSet(
+        val currentSigners: Set<String>,
+        val certificateHistory: Set<String>
+    ) {
+        val allSigners: Set<String> get() = currentSigners + certificateHistory
+        val primaryThumbprint: String
+            get() = formatCertShort(currentSigners.firstOrNull() ?: certificateHistory.firstOrNull())
+    }
+
+    internal fun formatCertShort(sha256Hex: String?): String {
+        val clean = sha256Hex?.trim()?.uppercase().orEmpty()
+        if (clean.length < 8) return clean
+        return "${clean.substring(0, 4)}:${clean.substring(4, 8)}"
+    }
+
+    internal fun areSigningCertsCompatible(
+        installed: SigningCertSet,
+        archive: SigningCertSet
+    ): Boolean {
+        if (archive.allSigners.isEmpty()) return false
+        if (installed.allSigners.isEmpty()) return true
+        // Standard identical signer match
+        if (installed.currentSigners.intersect(archive.currentSigners).isNotEmpty()) return true
+        // APK v3 key rotation lineage: new APK rotated key from installed key or contains prior lineage
+        if (installed.currentSigners.intersect(archive.certificateHistory).isNotEmpty()) return true
+        if (installed.certificateHistory.intersect(archive.currentSigners).isNotEmpty()) return true
+        return false
     }
 
     internal fun isZipApkHeader(file: File): Boolean {
@@ -935,7 +984,8 @@ object UpdateManager {
 
     /**
      * Verifies that [apkFile] can be installed directly over the currently installed app
-     * without uninstalling (matching packageName, >= versionCode, and matching signing certificate).
+     * without uninstalling (matching packageName, >= versionCode, and compatible signing certificate
+     * including APK v3 key rotation lineage).
      */
     @Suppress("DEPRECATION")
     fun verifyApkForDirectUpdate(context: Context, apkFile: File): ApkCompatibilityResult {
@@ -944,23 +994,16 @@ object UpdateManager {
         }
 
         val pm = context.packageManager
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val primaryFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             PackageManager.GET_SIGNING_CERTIFICATES
         } else {
             PackageManager.GET_SIGNATURES
         }
 
-        val archiveInfo = try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.PackageInfoFlags.of(flags.toLong()))
-            } else {
-                pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
-            }
-        } catch (_: Exception) {
-            null
-        } ?: return ApkCompatibilityResult.Incompatible(
-            "Unable to verify downloaded APK manifest or signing certificate."
-        )
+        val archiveInfo = getPackageArchiveInfoCompat(pm, apkFile.absolutePath, primaryFlags)
+            ?: return ApkCompatibilityResult.Incompatible(
+                "Unable to verify downloaded APK manifest or signing certificate."
+            )
 
         if (archiveInfo.packageName != context.packageName) {
             return ApkCompatibilityResult.Incompatible(
@@ -968,16 +1011,7 @@ object UpdateManager {
             )
         }
 
-        val installedInfo = try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
-            } else {
-                pm.getPackageInfo(context.packageName, flags)
-            }
-        } catch (_: Exception) {
-            null
-        }
-
+        val installedInfo = getPackageInfoCompat(pm, context.packageName, primaryFlags)
         if (installedInfo != null) {
             val archiveCode = PackageInfoCompat.getLongVersionCode(archiveInfo)
             val installedCode = PackageInfoCompat.getLongVersionCode(installedInfo)
@@ -987,16 +1021,30 @@ object UpdateManager {
                 )
             }
 
-            val installedSigs = extractCertSha256Set(installedInfo)
-            val archiveSigs = extractCertSha256Set(archiveInfo)
-            if (archiveSigs.isEmpty()) {
+            var archiveCerts = extractSigningCertSet(archiveInfo)
+            if (archiveCerts.allSigners.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                getPackageArchiveInfoCompat(pm, apkFile.absolutePath, PackageManager.GET_SIGNATURES)?.let { legacyInfo ->
+                    archiveCerts = extractSigningCertSet(legacyInfo)
+                }
+            }
+            if (archiveCerts.allSigners.isEmpty()) {
                 return ApkCompatibilityResult.Incompatible(
                     "Downloaded APK is missing a valid signing certificate."
                 )
             }
-            if (installedSigs.isNotEmpty() && installedSigs.intersect(archiveSigs).isEmpty()) {
-                return ApkCompatibilityResult.Incompatible(
-                    "Signing key mismatch: the existing app was signed with a different certificate."
+
+            var installedCerts = extractSigningCertSet(installedInfo)
+            if (installedCerts.allSigners.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                getPackageInfoCompat(pm, context.packageName, PackageManager.GET_SIGNATURES)?.let { legacyInfo ->
+                    installedCerts = extractSigningCertSet(legacyInfo)
+                }
+            }
+
+            if (!areSigningCertsCompatible(installedCerts, archiveCerts)) {
+                return ApkCompatibilityResult.SignatureMismatch(
+                    reason = "Signing key mismatch: the existing app was signed with a different certificate.",
+                    installedCertShort = installedCerts.primaryThumbprint,
+                    archiveCertShort = archiveCerts.primaryThumbprint
                 )
             }
         }
@@ -1005,17 +1053,148 @@ object UpdateManager {
     }
 
     @Suppress("DEPRECATION")
-    private fun extractCertSha256Set(info: PackageInfo): Set<String> {
-        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            info.signingInfo?.apkContentsSigners ?: info.signingInfo?.signingCertificateHistory
+    private fun getPackageArchiveInfoCompat(
+        pm: PackageManager,
+        archivePath: String,
+        flags: Int
+    ): PackageInfo? = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageArchiveInfo(archivePath, PackageManager.PackageInfoFlags.of(flags.toLong()))
         } else {
-            info.signatures
-        } ?: return emptySet()
+            pm.getPackageArchiveInfo(archivePath, flags)
+        }
+    } catch (_: Exception) {
+        null
+    }
 
+    @Suppress("DEPRECATION")
+    private fun getPackageInfoCompat(
+        pm: PackageManager,
+        packageName: String,
+        flags: Int
+    ): PackageInfo? = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
+        } else {
+            pm.getPackageInfo(packageName, flags)
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractSigningCertSet(info: PackageInfo): SigningCertSet {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo
+            if (signingInfo != null) {
+                val current = hashSignatures(signingInfo.apkContentsSigners.orEmpty().filterNotNull())
+                val history = hashSignatures(signingInfo.signingCertificateHistory.orEmpty().filterNotNull())
+                if (current.isNotEmpty() || history.isNotEmpty()) {
+                    return SigningCertSet(
+                        currentSigners = current,
+                        certificateHistory = history
+                    )
+                }
+            }
+        }
+        val legacy = hashSignatures(info.signatures.orEmpty().filterNotNull())
+        return SigningCertSet(currentSigners = legacy, certificateHistory = emptySet())
+    }
+
+    private fun hashSignatures(signatures: List<Signature>): Set<String> {
+        if (signatures.isEmpty()) return emptySet()
         val digest = MessageDigest.getInstance("SHA-256")
-        return signatures.map { sig ->
-            digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        return signatures.mapNotNull { sig ->
+            val bytes = sig.toByteArray()
+            if (bytes.isEmpty()) return@mapNotNull null
+            digest.reset()
+            digest.digest(bytes).joinToString("") { "%02x".format(it) }
         }.toSet()
+    }
+
+    /**
+     * Copies the downloaded update APK into public `Downloads/VortexDns/` using scoped
+     * MediaStore on Android 10+ (zero permissions required) so it survives uninstalling the
+     * conflicting build. Returns `Result.success(null)` on Android 9 and below.
+     */
+    suspend fun exportApkToDownloads(
+        context: Context,
+        apkFile: File,
+        displayFileName: String
+    ): Result<Uri?> = withContext(Dispatchers.IO) {
+        if (!apkFile.exists() || !apkFile.isFile || apkFile.length() == 0L) {
+            return@withContext Result.failure(IOException("Update APK file not found."))
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return@withContext Result.success(null)
+        }
+
+        val safeName = sanitizeApkFileName(displayFileName)
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+            put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
+            put(
+                MediaStore.Downloads.RELATIVE_PATH,
+                "${Environment.DIRECTORY_DOWNLOADS}${File.separator}VortexDns"
+            )
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+
+        val itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: return@withContext Result.failure(IOException("Unable to create Downloads entry."))
+
+        try {
+            resolver.openOutputStream(itemUri)?.use { out ->
+                apkFile.inputStream().use { input ->
+                    input.copyTo(out, bufferSize = 32 * 1024)
+                }
+                out.flush()
+            } ?: throw IOException("Unable to open Downloads output stream.")
+
+            val publishValues = ContentValues().apply {
+                put(MediaStore.Downloads.IS_PENDING, 0)
+            }
+            resolver.update(itemUri, publishValues, null, null)
+            Result.success(itemUri)
+        } catch (e: Exception) {
+            runCatching { resolver.delete(itemUri, null, null) }
+            Result.failure(e)
+        }
+    }
+
+    fun launchUninstallCurrentApp(context: Context): Boolean {
+        val packageUri = Uri.parse("package:${context.packageName}")
+        val deleteIntent = Intent(Intent.ACTION_DELETE, packageUri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            context.startActivity(deleteIntent)
+            true
+        } catch (_: Exception) {
+            try {
+                val settingsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(settingsIntent)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
+    fun openReleaseInBrowser(context: Context, rawUrl: String): Boolean {
+        if (!isTrustedGithubUrl(rawUrl)) return false
+        return try {
+            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(viewIntent)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun canInstallPackages(context: Context): Boolean {

@@ -319,13 +319,31 @@ class MainActivity : FragmentActivity() {
 
                 val triggerApkInstallFlow: (File) -> Unit = remember {
                     { apkFile ->
+                        val liveUpdateState = viewModel.uiState.value.updateState
+                        val activeRelease = (liveUpdateState as? UpdateDownloadState.ReadyToInstall)?.release
+                            ?: (liveUpdateState as? UpdateDownloadState.SignatureMismatch)?.release
                         when (val check = UpdateManager.verifyApkForDirectUpdate(this@MainActivity, apkFile)) {
+                            is UpdateManager.ApkCompatibilityResult.SignatureMismatch -> {
+                                if (activeRelease != null) {
+                                    viewModel.reportSignatureMismatch(apkFile, activeRelease, check)
+                                } else {
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        check.reason,
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
                             is UpdateManager.ApkCompatibilityResult.Incompatible -> {
-                                Toast.makeText(
-                                    this@MainActivity,
-                                    check.reason,
-                                    Toast.LENGTH_LONG
-                                ).show()
+                                if (activeRelease != null) {
+                                    viewModel.reportInstallIncompatibility(activeRelease, check.reason)
+                                } else {
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        check.reason,
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
                             }
                             is UpdateManager.ApkCompatibilityResult.Compatible -> {
                                 if (UpdateManager.canInstallPackages(this@MainActivity)) {
@@ -576,6 +594,12 @@ class MainActivity : FragmentActivity() {
                             updateState = uiState.updateState,
                             onStartDownload = { release -> viewModel.startApkDownload(release) },
                             onInstallApk = triggerApkInstallFlow,
+                            onExportAndUninstall = { apkFile, release ->
+                                viewModel.exportApkAndUninstall(this@MainActivity, apkFile, release)
+                            },
+                            onOpenBrowserDownload = { release ->
+                                viewModel.openUpdateInBrowser(this@MainActivity, release.apkDownloadUrl)
+                            },
                             onRetryCheck = { viewModel.checkForUpdates(isManual = true) },
                             onDismiss = { viewModel.dismissUpdateDialog() }
                         )

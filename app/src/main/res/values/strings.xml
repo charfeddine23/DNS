@@ -15,6 +15,13 @@
     <string name="update_retry_button">إعادة المحاولة</string>
     <string name="update_cancel_download">إلغاء التحميل</string>
     <string name="update_connecting">جاري الاتصال بالخادم...</string>
+    <string name="update_title_sig_mismatch">اختلاف شهادة التوقيع</string>
+    <string name="update_desc_sig_mismatch">النسخة المثبتة حالياً موقّعة بمفتاح مختلف عن ملف التحديث الرسمي، لذلك يمنع نظام أندرويد الاستبدال المباشر. احفظ التحديث أولاً ثم ألغِ تثبيت النسخة الحالية لتثبيته.</string>
+    <string name="update_save_and_uninstall_btn">حفظ التحديث وإلغاء التثبيت</string>
+    <string name="update_open_browser_btn">تحميل من المتصفح</string>
+    <string name="update_saved_to_downloads_msg">تم حفظ %1$s في مجلد التنزيلات (Downloads/VortexDns)</string>
+    <string name="update_browser_error">تعذر فتح رابط التحديث في المتصفح</string>
+    <string name="update_cert_comparison_fmt">الحالي: %1$s  •  الجديد: %2$s</string>
     <string name="dev_info_title">Developer: Pulse Tech By Charfeddine Ka</string>
     <string name="dev_info_version_label">Version n°</string>
     <string name="dev_info_build_label">Build °</string>

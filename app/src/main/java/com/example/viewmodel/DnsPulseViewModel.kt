@@ -7,6 +7,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
+import com.example.R
 import com.example.data.model.AppAuthenticatorConfig
 import com.example.data.model.BiometricHardwareStatus
 import com.example.data.model.DnsAnalyticsSnapshot
@@ -41,6 +42,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 @Immutable
 data class HomeUiState(
@@ -450,7 +453,8 @@ class DnsPulseViewModel(application: Application) : AndroidViewModel(application
         val currentState = _uiState.value
         if (updateCheckJob?.isActive == true) return
         if (currentState.updateState is UpdateDownloadState.Downloading ||
-            currentState.updateState is UpdateDownloadState.ReadyToInstall
+            currentState.updateState is UpdateDownloadState.ReadyToInstall ||
+            currentState.updateState is UpdateDownloadState.SignatureMismatch
         ) {
             return
         }
@@ -557,10 +561,40 @@ class DnsPulseViewModel(application: Application) : AndroidViewModel(application
 
                 downloadResult
                     .onSuccess { apkFile ->
-                        _uiState.update {
-                            it.copy(
-                                updateState = UpdateDownloadState.ReadyToInstall(apkFile, release)
-                            )
+                        val compatibility = withContext(Dispatchers.IO) {
+                            UpdateManager.verifyApkForDirectUpdate(context, apkFile)
+                        }
+                        when (compatibility) {
+                            is UpdateManager.ApkCompatibilityResult.Compatible -> {
+                                _uiState.update {
+                                    it.copy(
+                                        updateState = UpdateDownloadState.ReadyToInstall(apkFile, release)
+                                    )
+                                }
+                            }
+                            is UpdateManager.ApkCompatibilityResult.SignatureMismatch -> {
+                                _uiState.update {
+                                    it.copy(
+                                        updateState = UpdateDownloadState.SignatureMismatch(
+                                            apkFile = apkFile,
+                                            release = release,
+                                            reason = compatibility.reason,
+                                            installedCertShort = compatibility.installedCertShort,
+                                            archiveCertShort = compatibility.archiveCertShort
+                                        )
+                                    )
+                                }
+                            }
+                            is UpdateManager.ApkCompatibilityResult.Incompatible -> {
+                                _uiState.update {
+                                    it.copy(
+                                        updateState = UpdateDownloadState.Error(
+                                            message = compatibility.reason,
+                                            release = release
+                                        )
+                                    )
+                                }
+                            }
                         }
                     }
                     .onFailure { error ->
@@ -579,6 +613,77 @@ class DnsPulseViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun reportSignatureMismatch(
+        apkFile: File,
+        release: GitHubReleaseInfo,
+        mismatch: UpdateManager.ApkCompatibilityResult.SignatureMismatch
+    ) {
+        _uiState.update {
+            it.copy(
+                showUpdateDialog = true,
+                updateState = UpdateDownloadState.SignatureMismatch(
+                    apkFile = apkFile,
+                    release = release,
+                    reason = mismatch.reason,
+                    installedCertShort = mismatch.installedCertShort,
+                    archiveCertShort = mismatch.archiveCertShort
+                )
+            )
+        }
+    }
+
+    fun reportInstallIncompatibility(release: GitHubReleaseInfo, reason: String) {
+        _uiState.update {
+            it.copy(
+                showUpdateDialog = true,
+                updateState = UpdateDownloadState.Error(
+                    message = reason,
+                    release = release
+                )
+            )
+        }
+    }
+
+    fun exportApkAndUninstall(context: Context, apkFile: File, release: GitHubReleaseInfo) {
+        viewModelScope.launch {
+            val exportResult = UpdateManager.exportApkToDownloads(
+                context = context,
+                apkFile = apkFile,
+                displayFileName = release.apkAssetName
+            )
+            exportResult
+                .onSuccess { exportedUri ->
+                    if (exportedUri != null) {
+                        _uiState.update {
+                            it.copy(
+                                userMessage = context.getString(
+                                    R.string.update_saved_to_downloads_msg,
+                                    UpdateManager.sanitizeApkFileName(release.apkAssetName)
+                                )
+                            )
+                        }
+                    } else {
+                        // Android 9 and below: open browser download before uninstalling so no storage permission is needed
+                        UpdateManager.openReleaseInBrowser(context, release.apkDownloadUrl)
+                    }
+                    UpdateManager.launchUninstallCurrentApp(context)
+                }
+                .onFailure {
+                    // Fall back to opening the release download in browser, then prompt uninstall
+                    UpdateManager.openReleaseInBrowser(context, release.apkDownloadUrl)
+                    UpdateManager.launchUninstallCurrentApp(context)
+                }
+        }
+    }
+
+    fun openUpdateInBrowser(context: Context, url: String) {
+        if (!UpdateManager.openReleaseInBrowser(context, url)) {
+            _uiState.update {
+                it.copy(userMessage = context.getString(R.string.update_browser_error))
+            }
+        }
+    }
+
     fun dismissUpdateDialog() {
         apkDownloadJob?.cancel()
         apkDownloadJob = null
@@ -588,7 +693,8 @@ class DnsPulseViewModel(application: Application) : AndroidViewModel(application
                 updateState = if (state.updateState is UpdateDownloadState.Available ||
                     state.updateState is UpdateDownloadState.Downloading ||
                     state.updateState is UpdateDownloadState.Error ||
-                    state.updateState is UpdateDownloadState.Checking
+                    state.updateState is UpdateDownloadState.Checking ||
+                    state.updateState is UpdateDownloadState.SignatureMismatch
                 ) UpdateDownloadState.Idle else state.updateState
             )
         }
