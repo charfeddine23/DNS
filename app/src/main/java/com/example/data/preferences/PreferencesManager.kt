@@ -1,11 +1,16 @@
 package com.example.data.preferences
 
 import android.content.Context
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.DnsEngineMode
+import com.example.ui.components.LiquidGlassOpticsConfig
 import com.example.ui.theme.AppAppearanceMode
 import com.example.ui.theme.AppThemeStyle
 import kotlinx.coroutines.flow.Flow
@@ -23,7 +28,8 @@ data class AllPreferences(
     val appearanceMode: AppAppearanceMode,
     val simpleMode: Boolean,
     val fullScreenMode: Boolean,
-    val liquidGlassMode: Boolean
+    val liquidGlassMode: Boolean,
+    val liquidGlassOptics: LiquidGlassOpticsConfig = LiquidGlassOpticsConfig()
 )
 
 class PreferencesManager(private val context: Context) {
@@ -38,6 +44,17 @@ class PreferencesManager(private val context: Context) {
         val KEY_SIMPLE_MODE = booleanPreferencesKey("key_simple_mode")
         val KEY_FULL_SCREEN_MODE = booleanPreferencesKey("key_full_screen_mode")
         val KEY_LIQUID_GLASS_MODE = booleanPreferencesKey("key_liquid_glass_mode")
+        val KEY_OPTICS_CORNER_RADIUS = floatPreferencesKey("key_optics_corner_radius")
+        val KEY_OPTICS_BLUR = floatPreferencesKey("key_optics_blur")
+        val KEY_OPTICS_REFRACTION = floatPreferencesKey("key_optics_refraction")
+        val KEY_OPTICS_EDGE_FALLOFF = floatPreferencesKey("key_optics_edge_falloff")
+        val KEY_OPTICS_LENS_ZOOM = floatPreferencesKey("key_optics_lens_zoom")
+        val KEY_OPTICS_REFRACTION_CURVE = floatPreferencesKey("key_optics_refraction_curve")
+        val KEY_OPTICS_DISPERSION = floatPreferencesKey("key_optics_dispersion")
+        val KEY_OPTICS_SPECULAR_RIM = floatPreferencesKey("key_optics_specular_rim")
+        val KEY_OPTICS_TINT_SCRIM = floatPreferencesKey("key_optics_tint_scrim")
+        val KEY_OPTICS_ACCENT_GLOW = floatPreferencesKey("key_optics_accent_glow")
+        val KEY_OPTICS_ACCENT_COLOR = intPreferencesKey("key_optics_accent_color")
     }
 
     val allPreferencesFlow: Flow<AllPreferences> = context.dataStore.data
@@ -57,6 +74,20 @@ class PreferencesManager(private val context: Context) {
             } catch (_: Exception) {
                 AppAppearanceMode.DARK
             }
+            val defaultOptics = LiquidGlassOpticsConfig()
+            val savedOptics = LiquidGlassOpticsConfig(
+                cornerRadiusDp = prefs[KEY_OPTICS_CORNER_RADIUS] ?: defaultOptics.cornerRadiusDp,
+                blurIntensityDp = prefs[KEY_OPTICS_BLUR] ?: defaultOptics.blurIntensityDp,
+                agslRefraction = prefs[KEY_OPTICS_REFRACTION] ?: defaultOptics.agslRefraction,
+                edgeFalloff = prefs[KEY_OPTICS_EDGE_FALLOFF] ?: defaultOptics.edgeFalloff,
+                lensMagnification = prefs[KEY_OPTICS_LENS_ZOOM] ?: defaultOptics.lensMagnification,
+                refractionCurve = prefs[KEY_OPTICS_REFRACTION_CURVE] ?: defaultOptics.refractionCurve,
+                chromaticDispersion = prefs[KEY_OPTICS_DISPERSION] ?: defaultOptics.chromaticDispersion,
+                specularRim = prefs[KEY_OPTICS_SPECULAR_RIM] ?: defaultOptics.specularRim,
+                tintScrim = prefs[KEY_OPTICS_TINT_SCRIM] ?: defaultOptics.tintScrim,
+                accentGlow = prefs[KEY_OPTICS_ACCENT_GLOW] ?: defaultOptics.accentGlow,
+                accentColor = prefs[KEY_OPTICS_ACCENT_COLOR]?.let { Color(it) } ?: defaultOptics.accentColor
+            )
             AllPreferences(
                 engineMode = engineMode,
                 autoStartBoot = prefs[KEY_AUTO_START_BOOT] ?: false,
@@ -66,7 +97,8 @@ class PreferencesManager(private val context: Context) {
                 appearanceMode = appearanceMode,
                 simpleMode = prefs[KEY_SIMPLE_MODE] ?: false,
                 fullScreenMode = prefs[KEY_FULL_SCREEN_MODE] ?: false,
-                liquidGlassMode = prefs[KEY_LIQUID_GLASS_MODE] ?: false
+                liquidGlassMode = prefs[KEY_LIQUID_GLASS_MODE] ?: false,
+                liquidGlassOptics = savedOptics
             )
         }
         .distinctUntilChanged()
@@ -148,6 +180,22 @@ class PreferencesManager(private val context: Context) {
     suspend fun setLiquidGlassMode(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_LIQUID_GLASS_MODE] = enabled
+        }
+    }
+
+    suspend fun setLiquidGlassOptics(optics: LiquidGlassOpticsConfig) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_OPTICS_CORNER_RADIUS] = optics.cornerRadiusDp
+            prefs[KEY_OPTICS_BLUR] = optics.blurIntensityDp
+            prefs[KEY_OPTICS_REFRACTION] = optics.agslRefraction
+            prefs[KEY_OPTICS_EDGE_FALLOFF] = optics.edgeFalloff
+            prefs[KEY_OPTICS_LENS_ZOOM] = optics.lensMagnification
+            prefs[KEY_OPTICS_REFRACTION_CURVE] = optics.refractionCurve
+            prefs[KEY_OPTICS_DISPERSION] = optics.chromaticDispersion
+            prefs[KEY_OPTICS_SPECULAR_RIM] = optics.specularRim
+            prefs[KEY_OPTICS_TINT_SCRIM] = optics.tintScrim
+            prefs[KEY_OPTICS_ACCENT_GLOW] = optics.accentGlow
+            prefs[KEY_OPTICS_ACCENT_COLOR] = optics.accentColor.toArgb()
         }
     }
 }

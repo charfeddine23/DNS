@@ -3,6 +3,7 @@ package com.example.ui.theme
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.LiquidGlassOpticsConfig
 
 enum class AppAppearanceMode(
     val testTagSuffix: String
@@ -72,6 +73,7 @@ enum class AppThemeStyle(
 val LocalAppThemeStyle = staticCompositionLocalOf { AppThemeStyle.CHROMATIC_FROSTED_LIQUID }
 val LocalSimpleMode = staticCompositionLocalOf { false }
 val LocalLiquidGlassMode = staticCompositionLocalOf { false }
+val LocalLiquidGlassOptics = compositionLocalOf { LiquidGlassOpticsConfig() }
 val LocalIsDarkTheme = staticCompositionLocalOf { true }
 val LocalPageActive = compositionLocalOf { true }
 val LocalBottomDockClearance = compositionLocalOf { 112.dp }

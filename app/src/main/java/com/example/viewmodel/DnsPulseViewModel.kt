@@ -23,6 +23,7 @@ import com.example.domain.usecase.BenchmarkDnsServersUseCase
 import com.example.service.DnsVpnService
 import com.example.service.ShizukuDnsBridgeService
 import com.example.service.ShizukuStatus
+import com.example.ui.components.LiquidGlassOpticsConfig
 import com.example.ui.theme.AppAppearanceMode
 import com.example.ui.theme.AppThemeStyle
 import com.example.utils.BiometricHelper
@@ -64,6 +65,7 @@ data class HomeUiState(
     val simpleMode: Boolean = false,
     val fullScreenMode: Boolean = false,
     val liquidGlassMode: Boolean = false,
+    val liquidGlassOptics: LiquidGlassOpticsConfig = LiquidGlassOpticsConfig(),
     val themeStyle: AppThemeStyle = AppThemeStyle.CHROMATIC_FROSTED_LIQUID,
     val appearanceMode: AppAppearanceMode = AppAppearanceMode.DARK,
     val updateState: UpdateDownloadState = UpdateDownloadState.Idle,
@@ -92,6 +94,7 @@ class DnsPulseViewModel(application: Application) : AndroidViewModel(application
     private var apkDownloadJob: Job? = null
     private var loadAppsJob: Job? = null
     private var pingAllJob: Job? = null
+    private var opticsSaveJob: Job? = null
     private var lastAutoCheckAtMs: Long = 0L
 
     init {
@@ -183,7 +186,12 @@ class DnsPulseViewModel(application: Application) : AndroidViewModel(application
                         appearanceMode = allPrefs.appearanceMode,
                         simpleMode = allPrefs.simpleMode,
                         fullScreenMode = allPrefs.fullScreenMode,
-                        liquidGlassMode = allPrefs.liquidGlassMode
+                        liquidGlassMode = allPrefs.liquidGlassMode,
+                        liquidGlassOptics = if (opticsSaveJob?.isActive == true) {
+                            state.liquidGlassOptics
+                        } else {
+                            allPrefs.liquidGlassOptics
+                        }
                     )
                 }
             }
@@ -280,6 +288,15 @@ class DnsPulseViewModel(application: Application) : AndroidViewModel(application
             } else {
                 _uiState.value = _uiState.value.copy(liquidGlassMode = enabled)
             }
+        }
+    }
+
+    fun setLiquidGlassOptics(optics: LiquidGlassOpticsConfig) {
+        _uiState.update { it.copy(liquidGlassOptics = optics) }
+        opticsSaveJob?.cancel()
+        opticsSaveJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(120L)
+            prefs.setLiquidGlassOptics(optics)
         }
     }
 

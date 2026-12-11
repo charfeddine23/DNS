@@ -38,6 +38,7 @@ import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.GlassSurface
 import com.example.ui.theme.LocalAppThemeStyle
 import com.example.ui.theme.LocalLiquidGlassMode
+import com.example.ui.theme.LocalLiquidGlassOptics
 import com.example.ui.theme.LocalPageActive
 import com.example.ui.theme.LocalPulsePalette
 import com.example.ui.theme.LocalSimpleMode
@@ -96,27 +97,31 @@ fun GlassCard(
     }
 
     val liquidGlassMode = LocalLiquidGlassMode.current
+    val labOptics = LocalLiquidGlassOptics.current
     val backdropState = LocalLiquidGlassBackdrop.current
     if (liquidGlassMode && !simpleMode && overrideThemeStyle == null) {
         val hasCustomAccent = effectiveBorderColor != palette.glassBorder
-        val glassAccent = if (hasCustomAccent) effectiveBorderColor.copy(alpha = 1f) else palette.primaryAccent
-        val glassOptics = remember(cornerRadius, isDark, breathingGlow, hasCustomAccent, glassAccent, isStackCard, surfaceAlphaOverride) {
-            LiquidGlassOpticsConfig(
+        val glassAccent = if (hasCustomAccent) effectiveBorderColor.copy(alpha = 1f) else labOptics.accentColor
+        val glassOptics = remember(
+            cornerRadius,
+            isDark,
+            breathingGlow,
+            hasCustomAccent,
+            glassAccent,
+            isStackCard,
+            surfaceAlphaOverride,
+            labOptics
+        ) {
+            labOptics.copy(
                 cornerRadiusDp = cornerRadius.value,
-                blurIntensityDp = if (isStackCard) 12f else 20f,
-                agslRefraction = if (isStackCard) 0.24f else 0.44f,
-                edgeFalloff = 0.24f,
-                lensMagnification = if (isStackCard) 1.0f else 1.02f,
-                refractionCurve = 2.4f,
-                chromaticDispersion = if (isStackCard) 0.03f else 0.08f,
-                specularRim = if (hasCustomAccent || breathingGlow) 0.92f else 0.78f,
-                tintScrim = surfaceAlphaOverride?.let { (it * 0.45f).coerceIn(0.16f, 0.55f) }
-                    ?: if (isDark) 0.34f else 0.22f,
-                accentGlow = when {
-                    breathingGlow -> 0.58f
-                    hasCustomAccent -> 0.40f
-                    else -> 0.22f
-                },
+                blurIntensityDp = if (isStackCard) (labOptics.blurIntensityDp * 0.55f) else labOptics.blurIntensityDp,
+                agslRefraction = if (isStackCard) (labOptics.agslRefraction * 0.5f) else labOptics.agslRefraction,
+                lensMagnification = if (isStackCard) 1.0f else labOptics.lensMagnification,
+                chromaticDispersion = if (isStackCard) (labOptics.chromaticDispersion * 0.4f) else labOptics.chromaticDispersion,
+                specularRim = if (hasCustomAccent || breathingGlow) labOptics.specularRim.coerceAtLeast(0.75f) else labOptics.specularRim,
+                tintScrim = surfaceAlphaOverride?.let { (it * 0.45f).coerceIn(0.18f, 0.55f) }
+                    ?: labOptics.tintScrim.coerceAtLeast(if (isDark) 0.24f else 0.18f),
+                accentGlow = if (breathingGlow) labOptics.accentGlow.coerceAtLeast(0.55f) else labOptics.accentGlow,
                 accentColor = glassAccent
             )
         }

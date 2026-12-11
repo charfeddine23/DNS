@@ -6,6 +6,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import com.example.ui.components.LiquidGlassOpticsConfig
 
 private fun colorSchemeForPalette(palette: PulsePalette) = if (palette.isDark) {
     darkColorScheme(
@@ -61,6 +62,7 @@ fun DnsPulseTheme(
     appearanceMode: AppAppearanceMode = AppAppearanceMode.DARK,
     simpleMode: Boolean = false,
     liquidGlassMode: Boolean = false,
+    liquidGlassOptics: LiquidGlassOpticsConfig = LiquidGlassOpticsConfig(),
     content: @Composable () -> Unit
 ) {
     val isDark = when (appearanceMode) {
@@ -75,6 +77,7 @@ fun DnsPulseTheme(
         LocalAppThemeStyle provides effectiveStyle,
         LocalSimpleMode provides simpleMode,
         LocalLiquidGlassMode provides (liquidGlassMode && !simpleMode),
+        LocalLiquidGlassOptics provides liquidGlassOptics,
         LocalIsDarkTheme provides isDark,
         LocalPulsePalette provides palette
     ) {

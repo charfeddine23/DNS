@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
@@ -54,6 +55,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
@@ -112,6 +114,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.DnsEngineMode
 import com.example.ui.components.BreathingAtmosphere
 import com.example.ui.components.GlassCard
+import com.example.ui.components.LiquidGlassBackdropState
+import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.LocalLiquidGlassBackdrop
 import com.example.ui.components.UpdateDialog
 import com.example.ui.components.liquidGlassBackdrop
@@ -131,6 +135,8 @@ import com.example.ui.theme.HoloViolet
 import com.example.ui.theme.LocalAppThemeStyle
 import com.example.ui.theme.LocalBottomDockClearance
 import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.LocalLiquidGlassMode
+import com.example.ui.theme.LocalLiquidGlassOptics
 import com.example.ui.theme.LocalPageActive
 import com.example.ui.theme.LocalSimpleMode
 import com.example.ui.theme.NeuBaseDark
@@ -331,7 +337,8 @@ class MainActivity : FragmentActivity() {
                 themeStyle = uiState.themeStyle,
                 appearanceMode = uiState.appearanceMode,
                 simpleMode = uiState.simpleMode,
-                liquidGlassMode = uiState.liquidGlassMode
+                liquidGlassMode = uiState.liquidGlassMode,
+                liquidGlassOptics = uiState.liquidGlassOptics
             ) {
                 val isDarkTheme = LocalIsDarkTheme.current
                 LaunchedEffect(isDarkTheme) {
@@ -344,8 +351,18 @@ class MainActivity : FragmentActivity() {
                 var showLiquidGlassLab by rememberSaveable { mutableStateOf(false) }
                 val saveableStateHolder = rememberSaveableStateHolder()
                 val currentSimpleMode by rememberUpdatedState(uiState.simpleMode)
-                val appBackdropState = rememberLiquidGlassBackdropState()
+                val atmosphereBackdropState = rememberLiquidGlassBackdropState()
+                val navBarBackdropState = rememberLiquidGlassBackdropState()
                 val isLiveGlassActive = uiState.liquidGlassMode && !uiState.simpleMode && !showLiquidGlassLab
+
+                LaunchedEffect(isLiveGlassActive) {
+                    if (isLiveGlassActive) {
+                        while (true) {
+                            navBarBackdropState.notifyBackdropMoved()
+                            kotlinx.coroutines.delay(33L)
+                        }
+                    }
+                }
 
                 val smoothNavEasing = remember { CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f) }
                 val smoothPagePosition by animateFloatAsState(
@@ -501,167 +518,186 @@ class MainActivity : FragmentActivity() {
                         .fillMaxSize()
                         .background(DeepVoidBlack)
                 ) {
-                    // Full-bleed living, breathing cyber atmosphere behind all pages (omitted in Simple Mode)
-                    if (!uiState.simpleMode) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .then(
-                                    if (isLiveGlassActive) Modifier.liquidGlassBackdrop(appBackdropState)
-                                    else Modifier
-                                )
-                        ) {
-                            BreathingAtmosphere(
-                                isProtected = isProtected,
-                                isAdGuardShield = isAdGuardDoT,
-                                ambientGlowEnabled = uiState.ambientGlow,
-                                pageOffsetFractionProvider = { smoothPagePosition },
-                                backdropState = if (isLiveGlassActive) appBackdropState else null
-                            )
-                        }
-                    }
-
-                    // Keep UI titles, containers, and controls fixed in place even when system bars hide in Full Screen
                     val stableSafeInsets = WindowInsets.systemBarsIgnoringVisibility
                         .union(WindowInsets.displayCutout)
                         .union(WindowInsets.ime)
                     val stableNavInsets = WindowInsets.navigationBarsIgnoringVisibility
 
-                    CompositionLocalProvider(
-                        LocalLiquidGlassBackdrop provides if (isLiveGlassActive) appBackdropState else null
-                    ) {
-                    Scaffold(
-                        modifier = Modifier.fillMaxSize(),
-                        containerColor = Color.Transparent,
-                        snackbarHost = {
-                            SnackbarHost(
-                                hostState = snackbarHostState,
-                                modifier = Modifier
-                                    .windowInsetsPadding(stableNavInsets)
-                                    .padding(start = 12.dp, end = 12.dp, bottom = 98.dp)
+                    // Combined backdrop recorded for FloatingPulseNavBar (background + scrolling pages, never including the nav bar itself)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (isLiveGlassActive) Modifier.liquidGlassBackdrop(navBarBackdropState)
+                                else Modifier
                             )
-                        },
-                        contentWindowInsets = stableSafeInsets
-                    ) { innerPadding ->
-                        val originalLayoutDirection = LocalLayoutDirection.current
-                        val bottomDockClearance = innerPadding.calculateBottomPadding() + 106.dp
-
-                        CompositionLocalProvider(
-                            LocalLayoutDirection provides LayoutDirection.Ltr,
-                            LocalBottomDockClearance provides bottomDockClearance
-                        ) {
+                    ) {
+                        // Full-bleed living, breathing cyber atmosphere behind all pages (omitted in Simple Mode)
+                        if (!uiState.simpleMode) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(
-                                        top = innerPadding.calculateTopPadding(),
-                                        start = innerPadding.calculateStartPadding(LayoutDirection.Ltr),
-                                        end = innerPadding.calculateEndPadding(LayoutDirection.Ltr)
+                                    .then(
+                                        if (isLiveGlassActive) Modifier.liquidGlassBackdrop(atmosphereBackdropState)
+                                        else Modifier
                                     )
                             ) {
-                                // Hardware-accelerated directional cross-dissolve synchronized with floating dock glide
-                                AnimatedContent(
-                                    targetState = selectedTab,
-                                    transitionSpec = {
-                                        val direction = if (targetState > initialState) 1 else -1
-                                        val spec = if (currentSimpleMode) {
-                                            fadeIn(
-                                                animationSpec = tween(
-                                                    durationMillis = 220,
-                                                    delayMillis = 30,
-                                                    easing = LinearOutSlowInEasing
-                                                )
-                                            ) togetherWith fadeOut(
-                                                animationSpec = tween(
-                                                    durationMillis = 130,
-                                                    easing = FastOutLinearInEasing
-                                                )
+                                BreathingAtmosphere(
+                                    isProtected = isProtected,
+                                    isAdGuardShield = isAdGuardDoT,
+                                    ambientGlowEnabled = uiState.ambientGlow,
+                                    pageOffsetFractionProvider = { smoothPagePosition },
+                                    backdropState = if (isLiveGlassActive) atmosphereBackdropState else null
+                                )
+                            }
+                        }
+
+                        // Keep UI titles, containers, and controls fixed in place even when system bars hide in Full Screen
+                        CompositionLocalProvider(
+                            LocalLiquidGlassBackdrop provides if (isLiveGlassActive) atmosphereBackdropState else null
+                        ) {
+                            Scaffold(
+                                modifier = Modifier.fillMaxSize(),
+                                containerColor = Color.Transparent,
+                                contentWindowInsets = stableSafeInsets
+                            ) { innerPadding ->
+                                val originalLayoutDirection = LocalLayoutDirection.current
+                                val bottomDockClearance = innerPadding.calculateBottomPadding() + 106.dp
+
+                                CompositionLocalProvider(
+                                    LocalLayoutDirection provides LayoutDirection.Ltr,
+                                    LocalBottomDockClearance provides bottomDockClearance
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(
+                                                top = innerPadding.calculateTopPadding(),
+                                                start = innerPadding.calculateStartPadding(LayoutDirection.Ltr),
+                                                end = innerPadding.calculateEndPadding(LayoutDirection.Ltr)
                                             )
-                                        } else {
-                                            val enter = fadeIn(
-                                                animationSpec = tween(
-                                                    durationMillis = 340,
-                                                    delayMillis = 45,
-                                                    easing = LinearOutSlowInEasing
-                                                )
-                                            ) + slideInHorizontally(
-                                                animationSpec = tween(
-                                                    durationMillis = 440,
-                                                    easing = smoothNavEasing
-                                                )
-                                            ) { fullWidth -> direction * (fullWidth / 10) }
-
-                                            val exit = fadeOut(
-                                                animationSpec = tween(
-                                                    durationMillis = 180,
-                                                    easing = FastOutLinearInEasing
-                                                )
-                                            ) + slideOutHorizontally(
-                                                animationSpec = tween(
-                                                    durationMillis = 240,
-                                                    easing = FastOutLinearInEasing
-                                                )
-                                            ) { fullWidth -> -direction * (fullWidth / 14) }
-
-                                            enter togetherWith exit
-                                        }
-                                        spec using SizeTransform(clip = false)
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clipToBounds(),
-                                    label = "main_tab_navigation"
-                                ) { page ->
-                                    val isCurrentTarget = selectedTab == page
-                                    CompositionLocalProvider(
-                                        LocalLayoutDirection provides originalLayoutDirection,
-                                        LocalPageActive provides isCurrentTarget
                                     ) {
-                                        Box(modifier = Modifier.fillMaxSize()) {
-                                            saveableStateHolder.SaveableStateProvider(key = page) {
-                                                when (page) {
-                                                    0 -> HomeScreen(
-                                                        uiState = uiState,
-                                                        viewModel = viewModel,
-                                                        onFallbackRequired = onFallbackRequiredStable,
-                                                        onLaunchWirelessSettings = onLaunchWirelessSettingsStable,
-                                                        onRequestVpnStart = onRequestVpnStartStable
+                                        // Hardware-accelerated directional cross-dissolve synchronized with floating dock glide
+                                        AnimatedContent(
+                                            targetState = selectedTab,
+                                            transitionSpec = {
+                                                val direction = if (targetState > initialState) 1 else -1
+                                                val spec = if (currentSimpleMode) {
+                                                    fadeIn(
+                                                        animationSpec = tween(
+                                                            durationMillis = 220,
+                                                            delayMillis = 30,
+                                                            easing = LinearOutSlowInEasing
+                                                        )
+                                                    ) togetherWith fadeOut(
+                                                        animationSpec = tween(
+                                                            durationMillis = 130,
+                                                            easing = FastOutLinearInEasing
+                                                        )
                                                     )
-                                                    1 -> AnalyticsScreen(
-                                                        uiState = uiState,
-                                                        viewModel = viewModel,
-                                                        onNavigateToShield = onNavigateToShieldStable
-                                                    )
-                                                    2 -> AuthenticatorScreen(
-                                                        uiState = uiState,
-                                                        viewModel = viewModel
-                                                    )
-                                                    3 -> SettingsScreen(
-                                                        uiState = uiState,
-                                                        viewModel = viewModel,
-                                                        onLaunchWirelessSettings = onLaunchWirelessSettingsStable,
-                                                        onOpenLiquidGlassLab = { showLiquidGlassLab = true }
-                                                    )
+                                                } else {
+                                                    val enter = fadeIn(
+                                                        animationSpec = tween(
+                                                            durationMillis = 340,
+                                                            delayMillis = 45,
+                                                            easing = LinearOutSlowInEasing
+                                                        )
+                                                    ) + slideInHorizontally(
+                                                        animationSpec = tween(
+                                                            durationMillis = 440,
+                                                            easing = smoothNavEasing
+                                                        )
+                                                    ) { fullWidth -> direction * (fullWidth / 10) }
+
+                                                    val exit = fadeOut(
+                                                        animationSpec = tween(
+                                                            durationMillis = 180,
+                                                            easing = FastOutLinearInEasing
+                                                        )
+                                                    ) + slideOutHorizontally(
+                                                        animationSpec = tween(
+                                                            durationMillis = 240,
+                                                            easing = FastOutLinearInEasing
+                                                        )
+                                                    ) { fullWidth -> -direction * (fullWidth / 14) }
+
+                                                    enter togetherWith exit
+                                                }
+                                                spec using SizeTransform(clip = false)
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clipToBounds(),
+                                            label = "main_tab_navigation"
+                                        ) { page ->
+                                            val isCurrentTarget = selectedTab == page
+                                            CompositionLocalProvider(
+                                                LocalLayoutDirection provides originalLayoutDirection,
+                                                LocalPageActive provides isCurrentTarget
+                                            ) {
+                                                Box(modifier = Modifier.fillMaxSize()) {
+                                                    saveableStateHolder.SaveableStateProvider(key = page) {
+                                                        when (page) {
+                                                            0 -> HomeScreen(
+                                                                uiState = uiState,
+                                                                viewModel = viewModel,
+                                                                onFallbackRequired = onFallbackRequiredStable,
+                                                                onLaunchWirelessSettings = onLaunchWirelessSettingsStable,
+                                                                onRequestVpnStart = onRequestVpnStartStable
+                                                            )
+                                                            1 -> AnalyticsScreen(
+                                                                uiState = uiState,
+                                                                viewModel = viewModel,
+                                                                onNavigateToShield = onNavigateToShieldStable
+                                                            )
+                                                            2 -> AuthenticatorScreen(
+                                                                uiState = uiState,
+                                                                viewModel = viewModel
+                                                            )
+                                                            3 -> SettingsScreen(
+                                                                uiState = uiState,
+                                                                viewModel = viewModel,
+                                                                onLaunchWirelessSettings = onLaunchWirelessSettingsStable,
+                                                                onOpenLiquidGlassLab = { showLiquidGlassLab = true }
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
-
-                                // Floating Glass Slide Dock pinned cleanly above system navigation bar (LTR fixed left-to-right)
-                                FloatingPulseNavBar(
-                                    selectedTabProvider = { selectedTab },
-                                    continuousPagePositionProvider = { smoothPagePosition },
-                                    activeAccent = if (isProtected && isAdGuardDoT) EmeraldMint else ElectricCyan,
-                                    onSelectPage = navigateToTab,
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .windowInsetsPadding(stableNavInsets)
-                                        .padding(horizontal = 10.dp, vertical = 14.dp)
-                                )
                             }
                         }
                     }
+
+                    // Floating Glass Slide Dock & SnackbarHost sit outside navBarBackdropState so they refract scrolling pages underneath cleanly
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .windowInsetsPadding(stableSafeInsets.only(WindowInsetsSides.Horizontal))
+                        ) {
+                            SnackbarHost(
+                                hostState = snackbarHostState,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .windowInsetsPadding(stableNavInsets)
+                                    .padding(start = 12.dp, end = 12.dp, bottom = 98.dp)
+                            )
+
+                            FloatingPulseNavBar(
+                                selectedTabProvider = { selectedTab },
+                                continuousPagePositionProvider = { smoothPagePosition },
+                                activeAccent = if (isProtected && isAdGuardDoT) EmeraldMint else ElectricCyan,
+                                navBackdropState = if (isLiveGlassActive) navBarBackdropState else null,
+                                onSelectPage = navigateToTab,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .windowInsetsPadding(stableNavInsets)
+                                    .padding(horizontal = 10.dp, vertical = 14.dp)
+                            )
+                        }
                     }
 
                     AnimatedVisibility(
@@ -671,6 +707,8 @@ class MainActivity : FragmentActivity() {
                     ) {
                         LiquidGlassLabScreen(
                             onBack = { showLiquidGlassLab = false },
+                            optics = uiState.liquidGlassOptics,
+                            onOpticsChange = { viewModel.setLiquidGlassOptics(it) },
                             isGlassModeEnabled = uiState.liquidGlassMode && !uiState.simpleMode,
                             onToggleGlassMode = { viewModel.setLiquidGlassMode(it) }
                         )
@@ -714,6 +752,7 @@ private fun FloatingPulseNavBar(
     selectedTabProvider: () -> Int,
     continuousPagePositionProvider: () -> Float,
     activeAccent: Color,
+    navBackdropState: LiquidGlassBackdropState? = null,
     onSelectPage: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -729,13 +768,14 @@ private fun FloatingPulseNavBar(
     val currentPage by remember { derivedStateOf(selectedTabProvider) }
     val themeStyle = LocalAppThemeStyle.current
     val simpleMode = LocalSimpleMode.current
-    val resolvedAccent = if (!simpleMode &&
-        themeStyle == AppThemeStyle.HOLOGRAPHIC_LIQUID_GLASS &&
-        activeAccent == ElectricCyan
-    ) {
-        HoloViolet
-    } else {
-        activeAccent
+    val liquidGlassMode = LocalLiquidGlassMode.current
+    val labOptics = LocalLiquidGlassOptics.current
+    val isDarkTheme = LocalIsDarkTheme.current
+
+    val resolvedAccent = when {
+        liquidGlassMode && !simpleMode -> labOptics.accentColor
+        !simpleMode && themeStyle == AppThemeStyle.HOLOGRAPHIC_LIQUID_GLASS && activeAccent == ElectricCyan -> HoloViolet
+        else -> activeAccent
     }
     val animatedAccent = if (simpleMode) {
         resolvedAccent
@@ -748,26 +788,18 @@ private fun FloatingPulseNavBar(
         animated
     }
 
-    GlassCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .widthIn(max = 540.dp)
-            .height(66.dp)
-            .testTag("main_bottom_nav"),
-        cornerRadius = 28.dp,
-        borderColor = animatedAccent.copy(alpha = 0.48f),
-        backgroundColor = if (!simpleMode && themeStyle == AppThemeStyle.NEUMORPHISM) {
-            NeuBaseDark
-        } else {
-            DarkSurfaceElevated
-        },
-        breathingGlow = false
-    ) {
+    val innerCornerDp = if (liquidGlassMode && !simpleMode) {
+        (labOptics.cornerRadiusDp - 5f).coerceAtLeast(6f).dp
+    } else {
+        23.dp
+    }
+
+    val navBarInnerContent: @Composable () -> Unit = {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(5.dp)
-                .clip(RoundedCornerShape(23.dp))
+                .clip(RoundedCornerShape(innerCornerDp))
         ) {
             val tabWidth = maxWidth / tabs.size
             val slotWidthPx = constraints.maxWidth.toFloat() / tabs.size
@@ -781,7 +813,7 @@ private fun FloatingPulseNavBar(
                     .graphicsLayer {
                         translationX = slotWidthPx * continuousPagePositionProvider().coerceIn(0f, maxIndex)
                     }
-                    .clip(RoundedCornerShape(23.dp))
+                    .clip(RoundedCornerShape(innerCornerDp))
                     .background(
                         brush = Brush.verticalGradient(
                             colors = listOf(
@@ -793,12 +825,12 @@ private fun FloatingPulseNavBar(
                     .border(
                         width = 1.dp,
                         color = animatedAccent.copy(alpha = 0.45f),
-                        shape = RoundedCornerShape(23.dp)
+                        shape = RoundedCornerShape(innerCornerDp)
                     )
             )
 
             val tabNavEasing = remember { CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f) }
-            val tabShape = remember { RoundedCornerShape(23.dp) }
+            val tabShape = remember(innerCornerDp) { RoundedCornerShape(innerCornerDp) }
             Row(
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically
@@ -883,6 +915,40 @@ private fun FloatingPulseNavBar(
                     }
                 }
             }
+        }
+    }
+
+    if (liquidGlassMode && !simpleMode) {
+        LiquidGlassSurface(
+            modifier = modifier
+                .fillMaxWidth()
+                .widthIn(max = 540.dp)
+                .height(66.dp)
+                .testTag("main_bottom_nav"),
+            optics = labOptics,
+            backdropState = navBackdropState,
+            enableLiveBackdrop = navBackdropState != null,
+            isDarkSurface = isDarkTheme
+        ) {
+            navBarInnerContent()
+        }
+    } else {
+        GlassCard(
+            modifier = modifier
+                .fillMaxWidth()
+                .widthIn(max = 540.dp)
+                .height(66.dp)
+                .testTag("main_bottom_nav"),
+            cornerRadius = 28.dp,
+            borderColor = animatedAccent.copy(alpha = 0.48f),
+            backgroundColor = if (!simpleMode && themeStyle == AppThemeStyle.NEUMORPHISM) {
+                NeuBaseDark
+            } else {
+                DarkSurfaceElevated
+            },
+            breathingGlow = false
+        ) {
+            navBarInnerContent()
         }
     }
 }

@@ -92,11 +92,19 @@ import kotlin.math.roundToInt
 @Composable
 fun LiquidGlassLabScreen(
     onBack: (() -> Unit)? = null,
+    optics: LiquidGlassOpticsConfig? = null,
+    onOpticsChange: ((LiquidGlassOpticsConfig) -> Unit)? = null,
     isGlassModeEnabled: Boolean = false,
     onToggleGlassMode: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    var optics by remember { mutableStateOf(LiquidGlassOpticsConfig()) }
+    var localOptics by remember { mutableStateOf(optics ?: LiquidGlassOpticsConfig()) }
+    val activeOptics = optics ?: localOptics
+    val updateOptics: (LiquidGlassOpticsConfig) -> Unit = { updated ->
+        localOptics = updated
+        onOpticsChange?.invoke(updated)
+    }
+
     var backdropMode by remember { mutableStateOf(LiquidGlassBackdropMode.GRID) }
     var showControlsDeck by remember { mutableStateOf(false) }
 
@@ -184,17 +192,17 @@ fun LiquidGlassLabScreen(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(optics.accentColor.copy(alpha = 0.16f))
+                            .background(activeOptics.accentColor.copy(alpha = 0.16f))
                             .border(
                                 width = 1.dp,
-                                color = optics.accentColor.copy(alpha = 0.48f),
+                                color = activeOptics.accentColor.copy(alpha = 0.48f),
                                 shape = RoundedCornerShape(50)
                             )
                             .padding(horizontal = 9.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = apiBadgeText,
-                            color = optics.accentColor,
+                            color = activeOptics.accentColor,
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
@@ -221,12 +229,12 @@ fun LiquidGlassLabScreen(
                                 .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(
-                                    if (selected) optics.accentColor.copy(alpha = 0.22f)
+                                    if (selected) activeOptics.accentColor.copy(alpha = 0.22f)
                                     else Color.Transparent
                                 )
                                 .border(
                                     width = if (selected) 1.dp else 0.dp,
-                                    color = if (selected) optics.accentColor.copy(alpha = 0.55f) else Color.Transparent,
+                                    color = if (selected) activeOptics.accentColor.copy(alpha = 0.55f) else Color.Transparent,
                                     shape = RoundedCornerShape(10.dp)
                                 )
                                 .clickable { backdropMode = mode }
@@ -290,7 +298,7 @@ fun LiquidGlassLabScreen(
 
                 // Single Floating Hero Optical Lens (strictly sized inside stage bounds)
                 LiquidGlassSurface(
-                    optics = optics,
+                    optics = activeOptics,
                     backdropState = backdropState,
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -349,7 +357,7 @@ fun LiquidGlassLabScreen(
                         ) {
                             Text(
                                 text = stringResource(R.string.liquid_glass_lens_eyebrow),
-                                color = optics.accentColor,
+                                color = activeOptics.accentColor,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.2.sp,
@@ -372,8 +380,8 @@ fun LiquidGlassLabScreen(
                                     )
                                     .padding(horizontal = 8.dp, vertical = 3.dp)
                             ) {
-                                val zoomFormatted = ((optics.lensMagnification * 100f).roundToInt() / 100f)
-                                val falloffPct = (optics.edgeFalloff * 100).roundToInt()
+                                val zoomFormatted = ((activeOptics.lensMagnification * 100f).roundToInt() / 100f)
+                                val falloffPct = (activeOptics.edgeFalloff * 100).roundToInt()
                                 Text(
                                     text = "${zoomFormatted}x • ${falloffPct}%",
                                     color = Color.White.copy(alpha = 0.92f),
@@ -410,12 +418,12 @@ fun LiquidGlassLabScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             LensTelemetryPill(
-                                label = "R ${(optics.agslRefraction * 100).roundToInt()}%",
-                                accentColor = optics.accentColor
+                                label = "R ${(activeOptics.agslRefraction * 100).roundToInt()}%",
+                                accentColor = activeOptics.accentColor
                             )
                             LensTelemetryPill(
-                                label = "RGB ${(optics.chromaticDispersion * 100).roundToInt()}%",
-                                accentColor = optics.accentColor
+                                label = "RGB ${(activeOptics.chromaticDispersion * 100).roundToInt()}%",
+                                accentColor = activeOptics.accentColor
                             )
                         }
                     }
@@ -439,7 +447,7 @@ fun LiquidGlassLabScreen(
                                 .background(Color(0xFF0A0F1B).copy(alpha = 0.86f))
                                 .border(
                                     width = 1.dp,
-                                    color = optics.accentColor.copy(alpha = 0.45f),
+                                    color = activeOptics.accentColor.copy(alpha = 0.45f),
                                     shape = RoundedCornerShape(50)
                                 )
                                 .clickable {
@@ -461,7 +469,7 @@ fun LiquidGlassLabScreen(
                             Icon(
                                 imageVector = Icons.Default.CenterFocusStrong,
                                 contentDescription = null,
-                                tint = optics.accentColor,
+                                tint = activeOptics.accentColor,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
@@ -478,11 +486,11 @@ fun LiquidGlassLabScreen(
 
             // 3. Live Docked Studio Console (non-blocking bottom controls + Glass Mode button)
             OpticsDockedControlPanel(
-                optics = optics,
+                optics = activeOptics,
                 isExpanded = showControlsDeck,
                 onToggleExpanded = { showControlsDeck = !showControlsDeck },
-                onOpticsChange = { optics = it },
-                onReset = { optics = LiquidGlassOpticsConfig() },
+                onOpticsChange = updateOptics,
+                onReset = { updateOptics(LiquidGlassOpticsConfig()) },
                 isGlassModeEnabled = isGlassModeEnabled,
                 onToggleGlassMode = onToggleGlassMode,
                 maxControlsHeight = adaptiveControlsHeight
