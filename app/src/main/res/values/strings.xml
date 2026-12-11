@@ -90,6 +90,11 @@
     <string name="liquid_glass_slider_glow">Accent Glow</string>
     <string name="liquid_glass_accent_tint">Accent Tint</string>
     <string name="liquid_glass_back_desc">Back</string>
+    <string name="liquid_glass_enable_btn">Enable Glass Mode</string>
+    <string name="liquid_glass_enabled_btn">Glass Mode Active</string>
+    <string name="settings_liquid_glass_mode_title">Liquid Glass Mode</string>
+    <string name="settings_liquid_glass_mode_desc">Apply real-time translucent glass surfaces &amp; refraction across the app</string>
+    <string name="settings_liquid_glass_mode_paused">Paused while Simple Mode is enabled</string>
     <string name="dev_info_title">Developer: Pulse Tech By Charfeddine Ka</string>
     <string name="dev_info_version_label">Version n°</string>
     <string name="dev_info_build_label">Build °</string>

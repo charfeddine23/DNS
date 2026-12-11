@@ -60,6 +60,7 @@ fun DnsPulseTheme(
     themeStyle: AppThemeStyle = AppThemeStyle.CHROMATIC_FROSTED_LIQUID,
     appearanceMode: AppAppearanceMode = AppAppearanceMode.DARK,
     simpleMode: Boolean = false,
+    liquidGlassMode: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val isDark = when (appearanceMode) {
@@ -73,6 +74,7 @@ fun DnsPulseTheme(
     CompositionLocalProvider(
         LocalAppThemeStyle provides effectiveStyle,
         LocalSimpleMode provides simpleMode,
+        LocalLiquidGlassMode provides (liquidGlassMode && !simpleMode),
         LocalIsDarkTheme provides isDark,
         LocalPulsePalette provides palette
     ) {

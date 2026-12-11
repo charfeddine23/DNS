@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.theme.AppThemeStyle
 import com.example.ui.theme.LocalAppThemeStyle
 import com.example.ui.theme.LocalPulsePalette
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -49,8 +51,18 @@ fun BreathingAtmosphere(
     isAdGuardShield: Boolean,
     ambientGlowEnabled: Boolean,
     pageOffsetFractionProvider: () -> Float,
+    backdropState: LiquidGlassBackdropState? = null,
     modifier: Modifier = Modifier
 ) {
+    if (backdropState != null && ambientGlowEnabled) {
+        LaunchedEffect(backdropState) {
+            while (true) {
+                backdropState.notifyBackdropMoved()
+                delay(33L)
+            }
+        }
+    }
+
     val themeStyle = LocalAppThemeStyle.current
     val palette = LocalPulsePalette.current
     val isDark = palette.isDark

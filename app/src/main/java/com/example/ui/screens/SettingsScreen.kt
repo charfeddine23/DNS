@@ -76,8 +76,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.BuildConfig
 import com.example.R
@@ -107,12 +105,12 @@ fun SettingsScreen(
     uiState: HomeUiState,
     viewModel: DnsPulseViewModel,
     onLaunchWirelessSettings: () -> Unit,
+    onOpenLiquidGlassLab: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val simpleMode = LocalSimpleMode.current
     var showThemeSheet by remember { mutableStateOf(false) }
-    var showLiquidGlassLab by remember { mutableStateOf(false) }
     val powerManager = remember { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }
     var isBatteryUnrestricted by remember(context, powerManager) {
         mutableStateOf(powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true)
@@ -305,7 +303,7 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { showLiquidGlassLab = true }
+                        .clickable { onOpenLiquidGlassLab() }
                         .padding(16.dp)
                         .testTag("liquid_glass_lab_card"),
                     verticalAlignment = Alignment.CenterVertically,
@@ -356,6 +354,54 @@ fun SettingsScreen(
                             letterSpacing = 0.8.sp
                         )
                     }
+                }
+            }
+        }
+
+        item {
+            val glassModeActive = !simpleMode && uiState.liquidGlassMode
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                borderColor = if (glassModeActive) ElectricCyan.copy(alpha = 0.55f) else GlassBorder,
+                breathingGlow = glassModeActive
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { viewModel.setLiquidGlassMode(!glassModeActive) }
+                        .padding(16.dp)
+                        .testTag("liquid_glass_mode_card"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_liquid_glass_mode_title),
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.5.sp
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (simpleMode) {
+                                stringResource(R.string.settings_liquid_glass_mode_paused)
+                            } else {
+                                stringResource(R.string.settings_liquid_glass_mode_desc)
+                            },
+                            color = if (glassModeActive) ElectricCyan else TextSecondary,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                    Switch(
+                        checked = glassModeActive,
+                        onCheckedChange = { viewModel.setLiquidGlassMode(it) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = OnAccentInk,
+                            checkedTrackColor = ElectricCyan
+                        ),
+                        modifier = Modifier.testTag("liquid_glass_mode_switch")
+                    )
                 }
             }
         }
@@ -654,18 +700,6 @@ fun SettingsScreen(
             onSelectTheme = { style -> viewModel.setThemeStyle(style) },
             onDismiss = { showThemeSheet = false }
         )
-    }
-
-    if (showLiquidGlassLab) {
-        Dialog(
-            onDismissRequest = { showLiquidGlassLab = false },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
-            )
-        ) {
-            LiquidGlassLabScreen(onBack = { showLiquidGlassLab = false })
-        }
     }
 }
 

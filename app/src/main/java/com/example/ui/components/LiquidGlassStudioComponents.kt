@@ -42,6 +42,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.RestartAlt
@@ -62,6 +64,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -74,6 +77,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -447,6 +451,9 @@ fun OpticsDockedControlPanel(
     onToggleExpanded: () -> Unit,
     onOpticsChange: (LiquidGlassOpticsConfig) -> Unit,
     onReset: () -> Unit,
+    isGlassModeEnabled: Boolean = false,
+    onToggleGlassMode: ((Boolean) -> Unit)? = null,
+    maxControlsHeight: Dp = 180.dp,
     modifier: Modifier = Modifier
 ) {
     var activeTab by remember { mutableStateOf(OpticsControlTab.REFRACTION) }
@@ -454,13 +461,14 @@ fun OpticsDockedControlPanel(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(Color(0xFF0A0F1B).copy(alpha = 0.94f))
+            .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+            .clipToBounds()
+            .background(Color(0xFF0A0F1B).copy(alpha = 0.95f))
             .border(
                 width = 1.dp,
                 color = Color.White.copy(alpha = 0.10f),
-                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
             )
-            .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
             .navigationBarsPadding()
             .animateContentSize(
                 animationSpec = spring(
@@ -469,72 +477,58 @@ fun OpticsDockedControlPanel(
                 )
             )
     ) {
-        // Always-visible compact preset + expand strip
+        // Always-visible compact action bar: Enable Glass Mode + Reset + Optics Drawer Toggle
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                StudioPresetPill(
-                    label = stringResource(R.string.liquid_glass_preset_crystal),
-                    accent = optics.accentColor,
-                    onClick = { onOpticsChange(LiquidGlassOpticsConfig()) }
-                )
-                StudioPresetPill(
-                    label = stringResource(R.string.liquid_glass_preset_thick),
-                    accent = optics.accentColor,
-                    onClick = {
-                        onOpticsChange(
-                            optics.copy(
-                                agslRefraction = 0.72f,
-                                edgeFalloff = 0.42f,
-                                lensMagnification = 1.12f,
-                                refractionCurve = 1.7f,
-                                chromaticDispersion = 0.14f
-                            )
+            if (onToggleGlassMode != null) {
+                val activeGlassTint = Color(0xFF10B981)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            if (isGlassModeEnabled) activeGlassTint.copy(alpha = 0.22f)
+                            else optics.accentColor.copy(alpha = 0.16f)
                         )
-                    }
-                )
-                StudioPresetPill(
-                    label = stringResource(R.string.liquid_glass_preset_prism),
-                    accent = optics.accentColor,
-                    onClick = {
-                        onOpticsChange(
-                            optics.copy(
-                                agslRefraction = 0.66f,
-                                edgeFalloff = 0.34f,
-                                refractionCurve = 2.6f,
-                                chromaticDispersion = 0.28f,
-                                tintScrim = 0.16f,
-                                accentColor = Color(0xFFF72585)
-                            )
+                        .border(
+                            width = 1.dp,
+                            color = if (isGlassModeEnabled) activeGlassTint.copy(alpha = 0.72f)
+                            else optics.accentColor.copy(alpha = 0.50f),
+                            shape = RoundedCornerShape(16.dp)
                         )
-                    }
-                )
-                StudioPresetPill(
-                    label = stringResource(R.string.liquid_glass_preset_frost),
-                    accent = optics.accentColor,
-                    onClick = {
-                        onOpticsChange(
-                            optics.copy(
-                                blurIntensityDp = 34f,
-                                tintScrim = 0.36f,
-                                agslRefraction = 0.32f,
-                                chromaticDispersion = 0.04f,
-                                specularRim = 0.90f
-                            )
-                        )
-                    }
-                )
+                        .clickable { onToggleGlassMode(!isGlassModeEnabled) }
+                        .padding(horizontal = 12.dp)
+                        .testTag("toggle_glass_mode_btn"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = if (isGlassModeEnabled) Icons.Default.CheckCircle else Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        tint = if (isGlassModeEnabled) activeGlassTint else optics.accentColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(
+                            if (isGlassModeEnabled) R.string.liquid_glass_enabled_btn
+                            else R.string.liquid_glass_enable_btn
+                        ),
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
             }
 
             IconButton(
@@ -565,7 +559,7 @@ fun OpticsDockedControlPanel(
                         shape = RoundedCornerShape(16.dp)
                     )
                     .clickable(onClick = onToggleExpanded)
-                    .padding(horizontal = 14.dp)
+                    .padding(horizontal = 12.dp)
                     .testTag("open_optics_sheet_btn"),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -575,15 +569,16 @@ fun OpticsDockedControlPanel(
                     tint = Color.White,
                     modifier = Modifier.size(16.dp)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = stringResource(R.string.liquid_glass_controls_toggle),
                     color = Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(3.dp))
                 Icon(
                     imageVector = if (isExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
                     contentDescription = null,
@@ -605,12 +600,74 @@ fun OpticsDockedControlPanel(
             ) {
                 HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
 
+                // Compact horizontal optical presets strip inside drawer
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StudioPresetPill(
+                        label = stringResource(R.string.liquid_glass_preset_crystal),
+                        accent = optics.accentColor,
+                        onClick = { onOpticsChange(LiquidGlassOpticsConfig()) }
+                    )
+                    StudioPresetPill(
+                        label = stringResource(R.string.liquid_glass_preset_thick),
+                        accent = optics.accentColor,
+                        onClick = {
+                            onOpticsChange(
+                                optics.copy(
+                                    agslRefraction = 0.72f,
+                                    edgeFalloff = 0.42f,
+                                    lensMagnification = 1.12f,
+                                    refractionCurve = 1.7f,
+                                    chromaticDispersion = 0.14f
+                                )
+                            )
+                        }
+                    )
+                    StudioPresetPill(
+                        label = stringResource(R.string.liquid_glass_preset_prism),
+                        accent = optics.accentColor,
+                        onClick = {
+                            onOpticsChange(
+                                optics.copy(
+                                    agslRefraction = 0.66f,
+                                    edgeFalloff = 0.34f,
+                                    refractionCurve = 2.6f,
+                                    chromaticDispersion = 0.28f,
+                                    tintScrim = 0.16f,
+                                    accentColor = Color(0xFFF72585)
+                                )
+                            )
+                        }
+                    )
+                    StudioPresetPill(
+                        label = stringResource(R.string.liquid_glass_preset_frost),
+                        accent = optics.accentColor,
+                        onClick = {
+                            onOpticsChange(
+                                optics.copy(
+                                    blurIntensityDp = 34f,
+                                    tintScrim = 0.36f,
+                                    agslRefraction = 0.32f,
+                                    chromaticDispersion = 0.04f,
+                                    specularRim = 0.90f
+                                )
+                            )
+                        }
+                    )
+                }
+
                 // Clean 2-tab switcher: Optics & AGSL vs Surface & Tint
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(Color.White.copy(alpha = 0.06f))
                         .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -621,7 +678,7 @@ fun OpticsDockedControlPanel(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(11.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(
                                     if (selected) optics.accentColor.copy(alpha = 0.22f)
                                     else Color.Transparent
@@ -629,7 +686,7 @@ fun OpticsDockedControlPanel(
                                 .border(
                                     width = if (selected) 1.dp else 0.dp,
                                     color = if (selected) optics.accentColor.copy(alpha = 0.55f) else Color.Transparent,
-                                    shape = RoundedCornerShape(11.dp)
+                                    shape = RoundedCornerShape(10.dp)
                                 )
                                 .clickable { activeTab = tab }
                                 .padding(horizontal = 8.dp),
@@ -638,7 +695,7 @@ fun OpticsDockedControlPanel(
                             Text(
                                 text = stringResource(tab.labelRes),
                                 color = if (selected) Color.White else Color.White.copy(alpha = 0.65f),
-                                fontSize = 12.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -650,9 +707,9 @@ fun OpticsDockedControlPanel(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 220.dp)
+                        .heightIn(max = maxControlsHeight)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 18.dp, vertical = 4.dp)
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
                 ) {
                     if (activeTab == OpticsControlTab.REFRACTION) {
                         StudioSliderRow(

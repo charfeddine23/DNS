@@ -25,10 +25,13 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -80,6 +83,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -108,10 +112,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.DnsEngineMode
 import com.example.ui.components.BreathingAtmosphere
 import com.example.ui.components.GlassCard
+import com.example.ui.components.LocalLiquidGlassBackdrop
 import com.example.ui.components.UpdateDialog
+import com.example.ui.components.liquidGlassBackdrop
+import com.example.ui.components.rememberLiquidGlassBackdropState
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.AuthenticatorScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.LiquidGlassLabScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.AppThemeStyle
 import com.example.ui.theme.DarkSurfaceElevated
@@ -322,7 +330,8 @@ class MainActivity : FragmentActivity() {
             DnsPulseTheme(
                 themeStyle = uiState.themeStyle,
                 appearanceMode = uiState.appearanceMode,
-                simpleMode = uiState.simpleMode
+                simpleMode = uiState.simpleMode,
+                liquidGlassMode = uiState.liquidGlassMode
             ) {
                 val isDarkTheme = LocalIsDarkTheme.current
                 LaunchedEffect(isDarkTheme) {
@@ -332,8 +341,11 @@ class MainActivity : FragmentActivity() {
                 }
                 val snackbarHostState = remember { SnackbarHostState() }
                 var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+                var showLiquidGlassLab by rememberSaveable { mutableStateOf(false) }
                 val saveableStateHolder = rememberSaveableStateHolder()
                 val currentSimpleMode by rememberUpdatedState(uiState.simpleMode)
+                val appBackdropState = rememberLiquidGlassBackdropState()
+                val isLiveGlassActive = uiState.liquidGlassMode && !uiState.simpleMode && !showLiquidGlassLab
 
                 val smoothNavEasing = remember { CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f) }
                 val smoothPagePosition by animateFloatAsState(
@@ -354,8 +366,11 @@ class MainActivity : FragmentActivity() {
                 }
 
                 // Pressing back from Analytics, Authenticator, or Settings smoothly returns to Shield
-                BackHandler(enabled = selectedTab != 0) {
+                BackHandler(enabled = selectedTab != 0 && !showLiquidGlassLab) {
                     navigateToTab(0)
+                }
+                BackHandler(enabled = showLiquidGlassLab) {
+                    showLiquidGlassLab = false
                 }
 
                 val onRequestVpnStartStable: (Intent?) -> Unit = remember {
@@ -488,12 +503,22 @@ class MainActivity : FragmentActivity() {
                 ) {
                     // Full-bleed living, breathing cyber atmosphere behind all pages (omitted in Simple Mode)
                     if (!uiState.simpleMode) {
-                        BreathingAtmosphere(
-                            isProtected = isProtected,
-                            isAdGuardShield = isAdGuardDoT,
-                            ambientGlowEnabled = uiState.ambientGlow,
-                            pageOffsetFractionProvider = { smoothPagePosition }
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (isLiveGlassActive) Modifier.liquidGlassBackdrop(appBackdropState)
+                                    else Modifier
+                                )
+                        ) {
+                            BreathingAtmosphere(
+                                isProtected = isProtected,
+                                isAdGuardShield = isAdGuardDoT,
+                                ambientGlowEnabled = uiState.ambientGlow,
+                                pageOffsetFractionProvider = { smoothPagePosition },
+                                backdropState = if (isLiveGlassActive) appBackdropState else null
+                            )
+                        }
                     }
 
                     // Keep UI titles, containers, and controls fixed in place even when system bars hide in Full Screen
@@ -502,6 +527,9 @@ class MainActivity : FragmentActivity() {
                         .union(WindowInsets.ime)
                     val stableNavInsets = WindowInsets.navigationBarsIgnoringVisibility
 
+                    CompositionLocalProvider(
+                        LocalLiquidGlassBackdrop provides if (isLiveGlassActive) appBackdropState else null
+                    ) {
                     Scaffold(
                         modifier = Modifier.fillMaxSize(),
                         containerColor = Color.Transparent,
@@ -611,7 +639,8 @@ class MainActivity : FragmentActivity() {
                                                     3 -> SettingsScreen(
                                                         uiState = uiState,
                                                         viewModel = viewModel,
-                                                        onLaunchWirelessSettings = onLaunchWirelessSettingsStable
+                                                        onLaunchWirelessSettings = onLaunchWirelessSettingsStable,
+                                                        onOpenLiquidGlassLab = { showLiquidGlassLab = true }
                                                     )
                                                 }
                                             }
@@ -632,6 +661,19 @@ class MainActivity : FragmentActivity() {
                                 )
                             }
                         }
+                    }
+                    }
+
+                    AnimatedVisibility(
+                        visible = showLiquidGlassLab,
+                        enter = fadeIn(tween(220)) + slideInVertically(tween(240)) { it / 14 },
+                        exit = fadeOut(tween(180)) + slideOutVertically(tween(200)) { it / 14 }
+                    ) {
+                        LiquidGlassLabScreen(
+                            onBack = { showLiquidGlassLab = false },
+                            isGlassModeEnabled = uiState.liquidGlassMode && !uiState.simpleMode,
+                            onToggleGlassMode = { viewModel.setLiquidGlassMode(it) }
+                        )
                     }
 
                     if (uiState.showUpdateDialog && uiState.updateState != UpdateDownloadState.Idle) {

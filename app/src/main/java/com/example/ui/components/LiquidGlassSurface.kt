@@ -208,6 +208,7 @@ fun LiquidGlassSurface(
     optics: LiquidGlassOpticsConfig = LiquidGlassOpticsConfig(),
     backdropState: LiquidGlassBackdropState? = LocalLiquidGlassBackdrop.current,
     enableLiveBackdrop: Boolean = true,
+    isDarkSurface: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
     val density = LocalDensity.current
@@ -318,8 +319,16 @@ fun LiquidGlassSurface(
                 modifier = Modifier
                     .matchParentSize()
                     .drawWithCache {
-                        val baseTop = Color(0xFF1A2234).copy(alpha = (0.58f + optics.tintScrim * 0.5f).coerceAtMost(0.92f))
-                        val baseBottom = Color(0xFF0B0F1A).copy(alpha = (0.68f + optics.tintScrim * 0.45f).coerceAtMost(0.95f))
+                        val baseTop = if (isDarkSurface) {
+                            Color(0xFF1A2234).copy(alpha = (0.58f + optics.tintScrim * 0.5f).coerceAtMost(0.92f))
+                        } else {
+                            Color.White.copy(alpha = (0.72f + optics.tintScrim * 0.35f).coerceAtMost(0.94f))
+                        }
+                        val baseBottom = if (isDarkSurface) {
+                            Color(0xFF0B0F1A).copy(alpha = (0.68f + optics.tintScrim * 0.45f).coerceAtMost(0.95f))
+                        } else {
+                            Color(0xFFEAF2FA).copy(alpha = (0.78f + optics.tintScrim * 0.3f).coerceAtMost(0.96f))
+                        }
                         val fallbackBrush = Brush.verticalGradient(
                             colors = listOf(baseTop, baseBottom)
                         )
@@ -348,13 +357,21 @@ fun LiquidGlassSurface(
             val spec = optics.specularRim.coerceIn(0f, 1f)
             val glow = optics.accentGlow.coerceIn(0f, 1f)
 
-            // Layer 3: Clean obsidian optical scrim preserving backdrop contrast
+            // Layer 3: Optical scrim preserving backdrop contrast in Dark or Light mode
             drawRect(
-                brush = Brush.verticalGradient(
-                    0.0f to Color(0xFF1D273B).copy(alpha = (scrim * 0.78f).coerceAtMost(0.68f)),
-                    0.45f to Color(0xFF0D1320).copy(alpha = (scrim * 0.88f).coerceAtMost(0.72f)),
-                    1.0f to Color(0xFF070B14).copy(alpha = (scrim * 1.04f).coerceAtMost(0.78f))
-                )
+                brush = if (isDarkSurface) {
+                    Brush.verticalGradient(
+                        0.0f to Color(0xFF1D273B).copy(alpha = (scrim * 0.78f).coerceAtMost(0.68f)),
+                        0.45f to Color(0xFF0D1320).copy(alpha = (scrim * 0.88f).coerceAtMost(0.72f)),
+                        1.0f to Color(0xFF070B14).copy(alpha = (scrim * 1.04f).coerceAtMost(0.78f))
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        0.0f to Color.White.copy(alpha = (0.55f + scrim * 0.45f).coerceAtMost(0.84f)),
+                        0.50f to Color(0xFFF3F8FE).copy(alpha = (0.60f + scrim * 0.40f).coerceAtMost(0.88f)),
+                        1.0f to Color(0xFFE7EFFA).copy(alpha = (0.66f + scrim * 0.35f).coerceAtMost(0.90f))
+                    )
+                }
             )
 
             // Crisp top-leading specular dome sheen

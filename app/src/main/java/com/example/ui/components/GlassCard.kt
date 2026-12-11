@@ -37,6 +37,7 @@ import com.example.ui.theme.DarkSurfaceElevated
 import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.GlassSurface
 import com.example.ui.theme.LocalAppThemeStyle
+import com.example.ui.theme.LocalLiquidGlassMode
 import com.example.ui.theme.LocalPageActive
 import com.example.ui.theme.LocalPulsePalette
 import com.example.ui.theme.LocalSimpleMode
@@ -91,6 +92,42 @@ fun GlassCard(
         ) {
             content()
         }
+        return
+    }
+
+    val liquidGlassMode = LocalLiquidGlassMode.current
+    val backdropState = LocalLiquidGlassBackdrop.current
+    if (liquidGlassMode && !simpleMode && overrideThemeStyle == null) {
+        val hasCustomAccent = effectiveBorderColor != palette.glassBorder
+        val glassAccent = if (hasCustomAccent) effectiveBorderColor.copy(alpha = 1f) else palette.primaryAccent
+        val glassOptics = remember(cornerRadius, isDark, breathingGlow, hasCustomAccent, glassAccent, isStackCard, surfaceAlphaOverride) {
+            LiquidGlassOpticsConfig(
+                cornerRadiusDp = cornerRadius.value,
+                blurIntensityDp = if (isStackCard) 12f else 20f,
+                agslRefraction = if (isStackCard) 0.24f else 0.44f,
+                edgeFalloff = 0.24f,
+                lensMagnification = if (isStackCard) 1.0f else 1.02f,
+                refractionCurve = 2.4f,
+                chromaticDispersion = if (isStackCard) 0.03f else 0.08f,
+                specularRim = if (hasCustomAccent || breathingGlow) 0.92f else 0.78f,
+                tintScrim = surfaceAlphaOverride?.let { (it * 0.45f).coerceIn(0.16f, 0.55f) }
+                    ?: if (isDark) 0.34f else 0.22f,
+                accentGlow = when {
+                    breathingGlow -> 0.58f
+                    hasCustomAccent -> 0.40f
+                    else -> 0.22f
+                },
+                accentColor = glassAccent
+            )
+        }
+        LiquidGlassSurface(
+            modifier = modifier,
+            optics = glassOptics,
+            backdropState = backdropState,
+            enableLiveBackdrop = !isStackCard && backdropState != null,
+            isDarkSurface = isDark,
+            content = content
+        )
         return
     }
 

@@ -63,6 +63,7 @@ data class HomeUiState(
     val ambientGlow: Boolean = true,
     val simpleMode: Boolean = false,
     val fullScreenMode: Boolean = false,
+    val liquidGlassMode: Boolean = false,
     val themeStyle: AppThemeStyle = AppThemeStyle.CHROMATIC_FROSTED_LIQUID,
     val appearanceMode: AppAppearanceMode = AppAppearanceMode.DARK,
     val updateState: UpdateDownloadState = UpdateDownloadState.Idle,
@@ -181,7 +182,8 @@ class DnsPulseViewModel(application: Application) : AndroidViewModel(application
                         themeStyle = allPrefs.themeStyle,
                         appearanceMode = allPrefs.appearanceMode,
                         simpleMode = allPrefs.simpleMode,
-                        fullScreenMode = allPrefs.fullScreenMode
+                        fullScreenMode = allPrefs.fullScreenMode,
+                        liquidGlassMode = allPrefs.liquidGlassMode
                     )
                 }
             }
@@ -263,6 +265,21 @@ class DnsPulseViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             prefs.setFullScreenMode(enabled)
             _uiState.value = _uiState.value.copy(fullScreenMode = enabled)
+        }
+    }
+
+    fun setLiquidGlassMode(enabled: Boolean) {
+        viewModelScope.launch {
+            prefs.setLiquidGlassMode(enabled)
+            if (enabled && _uiState.value.simpleMode) {
+                prefs.setSimpleMode(false)
+                _uiState.value = _uiState.value.copy(
+                    liquidGlassMode = true,
+                    simpleMode = false
+                )
+            } else {
+                _uiState.value = _uiState.value.copy(liquidGlassMode = enabled)
+            }
         }
     }
 

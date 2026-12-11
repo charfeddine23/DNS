@@ -89,6 +89,11 @@
     <string name="liquid_glass_slider_glow">توهج الإطار</string>
     <string name="liquid_glass_accent_tint">لون الإضاءة</string>
     <string name="liquid_glass_back_desc">رجوع</string>
+    <string name="liquid_glass_enable_btn">تفعيل الوضع الزجاجي</string>
+    <string name="liquid_glass_enabled_btn">الوضع الزجاجي مفعّل</string>
+    <string name="settings_liquid_glass_mode_title">الوضع الزجاجي</string>
+    <string name="settings_liquid_glass_mode_desc">تفعيل النوافذ الزجاجية الشفافة وتأثيرات الانكسار في كامل التطبيق</string>
+    <string name="settings_liquid_glass_mode_paused">متوقف مؤقتاً أثناء تفعيل الوضع البسيط</string>
     <string name="dev_info_title">المطور: Pulse Tech By Charfeddine Ka</string>
     <string name="dev_info_version_label">رقم الإصدار</string>
     <string name="dev_info_build_label">رقم البناء</string>

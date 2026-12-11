@@ -22,7 +22,8 @@ data class AllPreferences(
     val themeStyle: AppThemeStyle,
     val appearanceMode: AppAppearanceMode,
     val simpleMode: Boolean,
-    val fullScreenMode: Boolean
+    val fullScreenMode: Boolean,
+    val liquidGlassMode: Boolean
 )
 
 class PreferencesManager(private val context: Context) {
@@ -36,6 +37,7 @@ class PreferencesManager(private val context: Context) {
         val KEY_APPEARANCE_MODE = stringPreferencesKey("key_appearance_mode")
         val KEY_SIMPLE_MODE = booleanPreferencesKey("key_simple_mode")
         val KEY_FULL_SCREEN_MODE = booleanPreferencesKey("key_full_screen_mode")
+        val KEY_LIQUID_GLASS_MODE = booleanPreferencesKey("key_liquid_glass_mode")
     }
 
     val allPreferencesFlow: Flow<AllPreferences> = context.dataStore.data
@@ -63,7 +65,8 @@ class PreferencesManager(private val context: Context) {
                 themeStyle = themeStyle,
                 appearanceMode = appearanceMode,
                 simpleMode = prefs[KEY_SIMPLE_MODE] ?: false,
-                fullScreenMode = prefs[KEY_FULL_SCREEN_MODE] ?: false
+                fullScreenMode = prefs[KEY_FULL_SCREEN_MODE] ?: false,
+                liquidGlassMode = prefs[KEY_LIQUID_GLASS_MODE] ?: false
             )
         }
         .distinctUntilChanged()
@@ -139,6 +142,12 @@ class PreferencesManager(private val context: Context) {
     suspend fun setFullScreenMode(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_FULL_SCREEN_MODE] = enabled
+        }
+    }
+
+    suspend fun setLiquidGlassMode(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_LIQUID_GLASS_MODE] = enabled
         }
     }
 }
