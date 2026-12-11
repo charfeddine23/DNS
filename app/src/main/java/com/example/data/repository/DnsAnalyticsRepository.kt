@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import com.example.data.model.DnsAnalyticsSnapshot
 import com.example.data.model.DomainStatItem
 import com.example.data.model.HourlyTrafficBucket
@@ -197,7 +198,7 @@ class DnsAnalyticsRepository private constructor(
         persistJob?.cancel()
         lastSnapshotEmitAtMs = System.currentTimeMillis()
         _analyticsFlow.value = emptySnapshot
-        prefs.edit().remove(KEY_ANALYTICS_JSON).apply()
+        prefs.edit { remove(KEY_ANALYTICS_JSON) }
     }
 
     fun flushNow() {
@@ -358,7 +359,7 @@ class DnsAnalyticsRepository private constructor(
             root.put("recent", eventsArr)
             root.toString()
         }
-        prefs.edit().putString(KEY_ANALYTICS_JSON, jsonText).apply()
+        prefs.edit { putString(KEY_ANALYTICS_JSON, jsonText) }
     }
 
     private fun loadFromPrefs() {

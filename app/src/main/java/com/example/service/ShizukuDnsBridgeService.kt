@@ -29,7 +29,9 @@ data class ShizukuDnsResult(
  * Service class that utilizes the Shizuku API to bridge communication between the app
  * and the system DNS settings, enabling non-root management of Private DNS configurations.
  */
-class ShizukuDnsBridgeService private constructor(private val context: Context) {
+class ShizukuDnsBridgeService private constructor(context: Context) {
+
+    private val appPackageName: String = context.applicationContext.packageName
 
     companion object {
         private const val TAG = "ShizukuDnsBridge"
@@ -136,7 +138,7 @@ class ShizukuDnsBridgeService private constructor(private val context: Context) 
         val result = executePrivilegedCommand(commands)
 
         // Also ensure WRITE_SECURE_SETTINGS is permanently granted to app for seamless zero-latency in-process edits
-        val safePackage = context.packageName.takeIf { VALID_ANDROID_PACKAGE_REGEX.matches(it) }
+        val safePackage = appPackageName.takeIf { VALID_ANDROID_PACKAGE_REGEX.matches(it) }
         if (result.success && safePackage != null) {
             executePrivilegedCommand("pm grant $safePackage android.permission.WRITE_SECURE_SETTINGS")
         }

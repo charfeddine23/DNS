@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -317,7 +318,7 @@ fun AuthenticatorScreen(
                             val isSelected = selectedFilter == tab
                             Box(
                                 modifier = Modifier
-                                    .height(38.dp)
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(
                                         if (isSelected) ElectricCyan.copy(alpha = 0.20f) else SubtleSurfaceFill

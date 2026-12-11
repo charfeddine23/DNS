@@ -19,6 +19,7 @@ import android.system.OsConstants
 import android.system.StructPollfd
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.edit
 import com.example.MainActivity
 import com.example.data.repository.DnsAnalyticsRepository
 import kotlinx.coroutines.CancellationException
@@ -39,6 +40,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.DatagramPacket
@@ -46,11 +49,31 @@ import java.net.DatagramSocket
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.nio.ByteBuffer
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 class DnsVpnService : VpnService() {
+
+    private class TcpDnsFlow(
+        val key: String,
+        val isIpv6: Boolean,
+        val clientIp: ByteArray,
+        val clientPort: Int,
+        val serverIp: ByteArray,
+        val serverPort: Int,
+        initialClientNextSeq: Long,
+        initialServerSeq: Long
+    ) {
+        val lock = Any()
+        var clientNextSeq: Long = initialClientNextSeq
+        var serverSeq: Long = initialServerSeq
+        var lastActivityMs: Long = SystemClock.elapsedRealtime()
+        val rxBuffer = ByteArrayOutputStream()
+    }
 
     private class TunnelSession(
         val generation: Long,
@@ -60,6 +83,7 @@ class DnsVpnService : VpnService() {
     ) {
         val writeLock = Any()
         val closed = AtomicBoolean(false)
+        val tcpFlows = ConcurrentHashMap<String, TcpDnsFlow>()
 
         fun wake() {
             val writePfd = wakeWritePfd ?: return
@@ -87,6 +111,7 @@ class DnsVpnService : VpnService() {
 
         fun closeOnce() {
             if (!closed.compareAndSet(false, true)) return
+            tcpFlows.clear()
             synchronized(writeLock) {
                 try {
                     wakeWritePfd?.close()
@@ -144,9 +169,17 @@ class DnsVpnService : VpnService() {
         const val EXTRA_SECONDARY_IPV6 = "extra_secondary_ipv6"
         const val EXTRA_SERVER_NAME = "extra_server_name"
 
+        private const val TUN_MTU = 1500
         private const val TUN_CLIENT_IPV4 = "10.233.1.2"
         private const val TUN_VIRTUAL_DNS_IPV4 = "10.233.1.1"
+        private const val TUN_CLIENT_IPV6 = "fd00:233::2"
+        private const val TUN_VIRTUAL_DNS_IPV6 = "fd00:233::1"
         private const val DEFAULT_UPSTREAM_IPV4 = "94.140.14.14"
+        private const val UDP_DNS_RECEIVE_BUFFER_BYTES = 4096
+        private const val MAX_IPV4_UDP_DNS_PAYLOAD = TUN_MTU - 20 - 8
+        private const val MAX_IPV6_UDP_DNS_PAYLOAD = TUN_MTU - 40 - 8
+        private const val TCP_DNS_SEGMENT_MSS = 1360
+        private const val TCP_FLOW_IDLE_TIMEOUT_MS = 15_000L
 
         private const val NOTIFICATION_CHANNEL_ID = "dns_pulse_vpn_channel"
         private const val NOTIFICATION_ID = 1001
@@ -178,22 +211,22 @@ class DnsVpnService : VpnService() {
         ) {
             context.applicationContext
                 .getSharedPreferences(VPN_PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean(KEY_SHOULD_STAY_ACTIVE, active)
-                .putString(KEY_SERVER_NAME, config.serverName)
-                .putString(KEY_PRIMARY_IPV4, config.primaryIpv4)
-                .putString(KEY_SECONDARY_IPV4, config.secondaryIpv4)
-                .putString(KEY_PRIMARY_IPV6, config.primaryIpv6)
-                .putString(KEY_SECONDARY_IPV6, config.secondaryIpv6)
-                .apply()
+                .edit {
+                    putBoolean(KEY_SHOULD_STAY_ACTIVE, active)
+                    putString(KEY_SERVER_NAME, config.serverName)
+                    putString(KEY_PRIMARY_IPV4, config.primaryIpv4)
+                    putString(KEY_SECONDARY_IPV4, config.secondaryIpv4)
+                    putString(KEY_PRIMARY_IPV6, config.primaryIpv6)
+                    putString(KEY_SECONDARY_IPV6, config.secondaryIpv6)
+                }
         }
 
         internal fun setShouldStayActive(context: Context, active: Boolean) {
             context.applicationContext
                 .getSharedPreferences(VPN_PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean(KEY_SHOULD_STAY_ACTIVE, active)
-                .apply()
+                .edit {
+                    putBoolean(KEY_SHOULD_STAY_ACTIVE, active)
+                }
         }
 
         fun isShouldStayActive(context: Context): Boolean {
@@ -451,11 +484,7 @@ class DnsVpnService : VpnService() {
             }
             val alarmManager = getSystemService(Context.ALARM_SERVICE) as? AlarmManager
             val triggerAt = SystemClock.elapsedRealtime() + KEEP_ALIVE_DELAY_MS
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                alarmManager?.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
-            } else {
-                alarmManager?.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
-            }
+            alarmManager?.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
         } catch (e: Throwable) {
             Log.w(TAG, "onTaskRemoved keep-alive schedule skipped", e)
         }
@@ -466,7 +495,7 @@ class DnsVpnService : VpnService() {
         cancelKeepAliveAlarm(this)
         currentServerKey = null
         tunnelGeneration.incrementAndGet()
-        disconnectVpn()
+        disconnectVpn(waitAsync = false)
         stopForegroundCompat()
         stopSelf()
         try {
@@ -490,12 +519,7 @@ class DnsVpnService : VpnService() {
     private fun stopForegroundCompat() {
         isInForeground = false
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-            } else {
-                @Suppress("DEPRECATION")
-                stopForeground(true)
-            }
+            stopForeground(STOP_FOREGROUND_REMOVE)
         } catch (e: Throwable) {
             Log.w(TAG, "stopForegroundCompat ignored", e)
         }
@@ -518,7 +542,7 @@ class DnsVpnService : VpnService() {
         try {
             val builder = Builder().apply {
                 setSession("Vortex Dns (${config.serverName})")
-                setMtu(1500)
+                setMtu(TUN_MTU)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     setMetered(false)
                 }
@@ -527,6 +551,12 @@ class DnsVpnService : VpnService() {
                 // and prevents IPv6-only DNS blackhole stalls on IPv4-only Wi-Fi/mobile networks.
                 addDnsServer(TUN_VIRTUAL_DNS_IPV4)
                 addRoute(TUN_VIRTUAL_DNS_IPV4, 32)
+
+                // Capture OS IPv6 DNS queries on a virtual ULA TUN DNS endpoint so dual-stack / IPv6
+                // networks cannot leak DNS traffic directly to ISP resolvers outside the ad-blocking tunnel.
+                addAddress(TUN_CLIENT_IPV6, 126)
+                addDnsServer(TUN_VIRTUAL_DNS_IPV6)
+                addRoute(TUN_VIRTUAL_DNS_IPV6, 128)
 
                 try {
                     addDisallowedApplication(packageName)
@@ -711,45 +741,31 @@ class DnsVpnService : VpnService() {
         if (length < 28) return
         val ihl = (packet[0].toInt() and 0x0F) * 4
         if (ihl < 20 || length < ihl + 8) return
-        if ((packet[9].toInt() and 0xFF) != 17) return // UDP only
-
-        val dstPort = ((packet[ihl + 2].toInt() and 0xFF) shl 8) or (packet[ihl + 3].toInt() and 0xFF)
-        if (dstPort != 53) return
-
+        val protocol = packet[9].toInt() and 0xFF
         val srcIp = packet.copyOfRange(12, 16)
         val dstIp = packet.copyOfRange(16, 20)
-        val srcPort = ((packet[ihl].toInt() and 0xFF) shl 8) or (packet[ihl + 1].toInt() and 0xFF)
-        val udpPayloadOffset = ihl + 8
-        if (length - udpPayloadOffset <= 0) return
 
-        if (!forwardConcurrencyGate.tryAcquire()) {
-            return
-        }
-
-        val dnsQuery = packet.copyOfRange(udpPayloadOffset, length)
-        serviceScope.launch(dnsForwardDispatcher) {
-            try {
-                if (session.closed.get() || tunnelGeneration.get() != session.generation) return@launch
-                val startedAtMs = SystemClock.elapsedRealtime()
-                val responseData = forwardDnsUdp(dnsQuery, upstreamIpv4Targets) ?: return@launch
-                val rttMs = (SystemClock.elapsedRealtime() - startedAtMs).coerceAtLeast(0L)
-                runCatching {
-                    DnsWireParser.analyzeTransaction(dnsQuery, responseData)?.let { analysis ->
-                        analyticsRepo.recordQuery(analysis, rttMs)
-                    }
-                }
-                if (session.closed.get() || tunnelGeneration.get() != session.generation) return@launch
-                val responsePacket = DnsPacketBuilder.buildIpv4UdpResponse(
-                    clientIp = srcIp,
-                    clientPort = srcPort,
-                    serverIp = dstIp,
-                    serverPort = 53,
-                    dnsPayload = responseData
-                )
-                session.writePacket(responsePacket)
-            } finally {
-                forwardConcurrencyGate.release()
-            }
+        when (protocol) {
+            17 -> handleUdpDnsPacket(
+                isIpv6 = false,
+                packet = packet,
+                length = length,
+                transportOffset = ihl,
+                srcIp = srcIp,
+                dstIp = dstIp,
+                session = session,
+                targets = upstreamIpv4Targets
+            )
+            6 -> handleTcpDnsPacket(
+                isIpv6 = false,
+                packet = packet,
+                length = length,
+                transportOffset = ihl,
+                srcIp = srcIp,
+                dstIp = dstIp,
+                session = session,
+                targets = upstreamIpv4Targets
+            )
         }
     }
 
@@ -761,22 +777,93 @@ class DnsVpnService : VpnService() {
         upstreamIpv4Targets: List<InetAddress>
     ) {
         if (length < 48) return
-        if ((packet[6].toInt() and 0xFF) != 17) return // UDP only
+        var nextHeader = packet[6].toInt() and 0xFF
+        var offset = 40
+        var hops = 0
 
-        val dstPort = ((packet[42].toInt() and 0xFF) shl 8) or (packet[43].toInt() and 0xFF)
-        if (dstPort != 53) return
+        // Walk IPv6 extension headers safely to locate the upper-layer UDP/TCP header
+        while (hops < 6 && offset < length) {
+            when (nextHeader) {
+                0, 43, 60 -> { // Hop-by-Hop, Routing, Destination Options
+                    if (offset + 2 > length) return
+                    val hdrNext = packet[offset].toInt() and 0xFF
+                    val hdrLen = ((packet[offset + 1].toInt() and 0xFF) + 1) * 8
+                    if (hdrLen < 8 || offset + hdrLen > length) return
+                    nextHeader = hdrNext
+                    offset += hdrLen
+                }
+                44 -> { // Fragment header (fixed 8 bytes)
+                    if (offset + 8 > length) return
+                    nextHeader = packet[offset].toInt() and 0xFF
+                    offset += 8
+                }
+                51 -> { // Authentication Header
+                    if (offset + 2 > length) return
+                    val hdrNext = packet[offset].toInt() and 0xFF
+                    val hdrLen = ((packet[offset + 1].toInt() and 0xFF) + 2) * 4
+                    if (hdrLen < 8 || offset + hdrLen > length) return
+                    nextHeader = hdrNext
+                    offset += hdrLen
+                }
+                else -> break
+            }
+            hops++
+        }
 
         val srcIp = packet.copyOfRange(8, 24)
         val dstIp = packet.copyOfRange(24, 40)
-        val srcPort = ((packet[40].toInt() and 0xFF) shl 8) or (packet[41].toInt() and 0xFF)
-        if (length - 48 <= 0) return
+        val targets = upstreamIpv6Targets + upstreamIpv4Targets
+
+        when (nextHeader) {
+            17 -> handleUdpDnsPacket(
+                isIpv6 = true,
+                packet = packet,
+                length = length,
+                transportOffset = offset,
+                srcIp = srcIp,
+                dstIp = dstIp,
+                session = session,
+                targets = targets
+            )
+            6 -> handleTcpDnsPacket(
+                isIpv6 = true,
+                packet = packet,
+                length = length,
+                transportOffset = offset,
+                srcIp = srcIp,
+                dstIp = dstIp,
+                session = session,
+                targets = targets
+            )
+        }
+    }
+
+    private fun handleUdpDnsPacket(
+        isIpv6: Boolean,
+        packet: ByteArray,
+        length: Int,
+        transportOffset: Int,
+        srcIp: ByteArray,
+        dstIp: ByteArray,
+        session: TunnelSession,
+        targets: List<InetAddress>
+    ) {
+        if (length < transportOffset + 8) return
+        val dstPort = ((packet[transportOffset + 2].toInt() and 0xFF) shl 8) or
+            (packet[transportOffset + 3].toInt() and 0xFF)
+        if (dstPort != 53) return
+
+        val srcPort = ((packet[transportOffset].toInt() and 0xFF) shl 8) or
+            (packet[transportOffset + 1].toInt() and 0xFF)
+        val payloadOffset = transportOffset + 8
+        if (length - payloadOffset <= 0) return
 
         if (!forwardConcurrencyGate.tryAcquire()) {
             return
         }
 
-        val dnsQuery = packet.copyOfRange(48, length)
-        val targets = upstreamIpv6Targets + upstreamIpv4Targets
+        val dnsQuery = packet.copyOfRange(payloadOffset, length)
+        val maxMtuPayload = if (isIpv6) MAX_IPV6_UDP_DNS_PAYLOAD else MAX_IPV4_UDP_DNS_PAYLOAD
         serviceScope.launch(dnsForwardDispatcher) {
             try {
                 if (session.closed.get() || tunnelGeneration.get() != session.generation) return@launch
@@ -789,18 +876,253 @@ class DnsVpnService : VpnService() {
                     }
                 }
                 if (session.closed.get() || tunnelGeneration.get() != session.generation) return@launch
-                val responsePacket = DnsPacketBuilder.buildIpv6UdpResponse(
-                    clientIp = srcIp,
-                    clientPort = srcPort,
-                    serverIp = dstIp,
-                    serverPort = 53,
-                    dnsPayload = responseData
-                )
+
+                val finalPayload = if (responseData.size > maxMtuPayload) {
+                    DnsPacketBuilder.buildTruncatedDnsResponse(dnsQuery, responseData) ?: return@launch
+                } else {
+                    responseData
+                }
+
+                val responsePacket = if (isIpv6) {
+                    DnsPacketBuilder.buildIpv6UdpResponse(
+                        clientIp = srcIp,
+                        clientPort = srcPort,
+                        serverIp = dstIp,
+                        serverPort = 53,
+                        dnsPayload = finalPayload
+                    )
+                } else {
+                    DnsPacketBuilder.buildIpv4UdpResponse(
+                        clientIp = srcIp,
+                        clientPort = srcPort,
+                        serverIp = dstIp,
+                        serverPort = 53,
+                        dnsPayload = finalPayload
+                    )
+                }
                 session.writePacket(responsePacket)
             } finally {
                 forwardConcurrencyGate.release()
             }
         }
+    }
+
+    private fun handleTcpDnsPacket(
+        isIpv6: Boolean,
+        packet: ByteArray,
+        length: Int,
+        transportOffset: Int,
+        srcIp: ByteArray,
+        dstIp: ByteArray,
+        session: TunnelSession,
+        targets: List<InetAddress>
+    ) {
+        if (length < transportOffset + 20) return
+        val dstPort = ((packet[transportOffset + 2].toInt() and 0xFF) shl 8) or
+            (packet[transportOffset + 3].toInt() and 0xFF)
+        if (dstPort != 53) return
+
+        val srcPort = ((packet[transportOffset].toInt() and 0xFF) shl 8) or
+            (packet[transportOffset + 1].toInt() and 0xFF)
+        val dataOffset = ((packet[transportOffset + 12].toInt() and 0xF0) ushr 4) * 4
+        if (dataOffset < 20 || length < transportOffset + dataOffset) return
+
+        val clientSeq = readUInt32(packet, transportOffset + 4)
+        val flags = packet[transportOffset + 13].toInt() and 0x3F
+        val isSyn = (flags and 0x02) != 0
+        val isAck = (flags and 0x10) != 0
+        val isFin = (flags and 0x01) != 0
+        val isRst = (flags and 0x04) != 0
+
+        val nowMs = SystemClock.elapsedRealtime()
+        pruneStaleTcpFlows(session, nowMs)
+
+        val flowKey = "${if (isIpv6) 6 else 4}:${srcIp.contentHashCode()}:$srcPort:${dstIp.contentHashCode()}:53"
+
+        if (isRst) {
+            session.tcpFlows.remove(flowKey)
+            return
+        }
+
+        if (isSyn && !isAck) {
+            val initialServerSeq = ((nowMs and 0x0FFFFFFFL) + srcPort).coerceAtLeast(1000L)
+            val flow = TcpDnsFlow(
+                key = flowKey,
+                isIpv6 = isIpv6,
+                clientIp = srcIp,
+                clientPort = srcPort,
+                serverIp = dstIp,
+                serverPort = 53,
+                initialClientNextSeq = (clientSeq + 1L) and 0xFFFFFFFFL,
+                initialServerSeq = (initialServerSeq + 1L) and 0xFFFFFFFFL
+            )
+            session.tcpFlows[flowKey] = flow
+            val synAck = buildTcpPacketForFlow(
+                flow = flow,
+                seqNum = initialServerSeq,
+                ackNum = flow.clientNextSeq,
+                flags = 0x12 // SYN + ACK
+            )
+            session.writePacket(synAck)
+            return
+        }
+
+        val flow = session.tcpFlows[flowKey] ?: return
+        val payloadOffset = transportOffset + dataOffset
+        val payloadLen = (length - payloadOffset).coerceAtLeast(0)
+        val queriesToDispatch = ArrayList<ByteArray>(1)
+        var ackPacket: ByteArray? = null
+        var finAckPacket: ByteArray? = null
+
+        synchronized(flow.lock) {
+            flow.lastActivityMs = nowMs
+            if (payloadLen > 0) {
+                if (clientSeq == flow.clientNextSeq) {
+                    flow.rxBuffer.write(packet, payloadOffset, payloadLen)
+                    flow.clientNextSeq = (flow.clientNextSeq + payloadLen) and 0xFFFFFFFFL
+                }
+                ackPacket = buildTcpPacketForFlow(
+                    flow = flow,
+                    seqNum = flow.serverSeq,
+                    ackNum = flow.clientNextSeq,
+                    flags = 0x10 // ACK
+                )
+
+                val buffered = flow.rxBuffer.toByteArray()
+                var consumed = 0
+                while (consumed + 2 <= buffered.size) {
+                    val dnsLen = ((buffered[consumed].toInt() and 0xFF) shl 8) or
+                        (buffered[consumed + 1].toInt() and 0xFF)
+                    if (dnsLen <= 0 || dnsLen > 16384) {
+                        session.tcpFlows.remove(flowKey)
+                        break
+                    }
+                    if (consumed + 2 + dnsLen <= buffered.size) {
+                        queriesToDispatch.add(buffered.copyOfRange(consumed + 2, consumed + 2 + dnsLen))
+                        consumed += 2 + dnsLen
+                    } else {
+                        break
+                    }
+                }
+                if (consumed > 0) {
+                    flow.rxBuffer.reset()
+                    if (consumed < buffered.size) {
+                        flow.rxBuffer.write(buffered, consumed, buffered.size - consumed)
+                    }
+                }
+            }
+
+            if (isFin) {
+                flow.clientNextSeq = (flow.clientNextSeq + 1L) and 0xFFFFFFFFL
+                finAckPacket = buildTcpPacketForFlow(
+                    flow = flow,
+                    seqNum = flow.serverSeq,
+                    ackNum = flow.clientNextSeq,
+                    flags = 0x11 // FIN + ACK
+                )
+                flow.serverSeq = (flow.serverSeq + 1L) and 0xFFFFFFFFL
+                session.tcpFlows.remove(flowKey)
+            }
+        }
+
+        ackPacket?.let { session.writePacket(it) }
+        finAckPacket?.let { session.writePacket(it) }
+
+        for (dnsQuery in queriesToDispatch) {
+            if (!forwardConcurrencyGate.tryAcquire()) continue
+            serviceScope.launch(dnsForwardDispatcher) {
+                try {
+                    if (session.closed.get() || tunnelGeneration.get() != session.generation) return@launch
+                    val startedAtMs = SystemClock.elapsedRealtime()
+                    val responseData = forwardDnsTcp(dnsQuery, targets) ?: return@launch
+                    val rttMs = (SystemClock.elapsedRealtime() - startedAtMs).coerceAtLeast(0L)
+                    runCatching {
+                        DnsWireParser.analyzeTransaction(dnsQuery, responseData)?.let { analysis ->
+                            analyticsRepo.recordQuery(analysis, rttMs)
+                        }
+                    }
+                    if (session.closed.get() || tunnelGeneration.get() != session.generation) return@launch
+
+                    val framedResponse = ByteArray(2 + responseData.size)
+                    framedResponse[0] = ((responseData.size ushr 8) and 0xFF).toByte()
+                    framedResponse[1] = (responseData.size and 0xFF).toByte()
+                    System.arraycopy(responseData, 0, framedResponse, 2, responseData.size)
+
+                    var offset = 0
+                    while (offset < framedResponse.size) {
+                        val chunkEnd = (offset + TCP_DNS_SEGMENT_MSS).coerceAtMost(framedResponse.size)
+                        val chunk = framedResponse.copyOfRange(offset, chunkEnd)
+                        val isLastChunk = chunkEnd == framedResponse.size
+                        val segment = synchronized(flow.lock) {
+                            val seg = buildTcpPacketForFlow(
+                                flow = flow,
+                                seqNum = flow.serverSeq,
+                                ackNum = flow.clientNextSeq,
+                                flags = if (isLastChunk) 0x18 else 0x10, // PSH+ACK or ACK
+                                payload = chunk
+                            )
+                            flow.serverSeq = (flow.serverSeq + chunk.size) and 0xFFFFFFFFL
+                            flow.lastActivityMs = SystemClock.elapsedRealtime()
+                            seg
+                        }
+                        session.writePacket(segment)
+                        offset = chunkEnd
+                    }
+                } finally {
+                    forwardConcurrencyGate.release()
+                }
+            }
+        }
+    }
+
+    private fun buildTcpPacketForFlow(
+        flow: TcpDnsFlow,
+        seqNum: Long,
+        ackNum: Long,
+        flags: Int,
+        payload: ByteArray = ByteArray(0)
+    ): ByteArray {
+        return if (flow.isIpv6) {
+            DnsPacketBuilder.buildIpv6TcpPacket(
+                clientIp = flow.clientIp,
+                clientPort = flow.clientPort,
+                serverIp = flow.serverIp,
+                serverPort = flow.serverPort,
+                seqNum = seqNum,
+                ackNum = ackNum,
+                flags = flags,
+                payload = payload
+            )
+        } else {
+            DnsPacketBuilder.buildIpv4TcpPacket(
+                clientIp = flow.clientIp,
+                clientPort = flow.clientPort,
+                serverIp = flow.serverIp,
+                serverPort = flow.serverPort,
+                seqNum = seqNum,
+                ackNum = ackNum,
+                flags = flags,
+                payload = payload
+            )
+        }
+    }
+
+    private fun pruneStaleTcpFlows(session: TunnelSession, nowMs: Long) {
+        if (session.tcpFlows.size <= 32) return
+        val iterator = session.tcpFlows.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (nowMs - entry.value.lastActivityMs > TCP_FLOW_IDLE_TIMEOUT_MS) {
+                iterator.remove()
+            }
+        }
+    }
+
+    private fun readUInt32(buf: ByteArray, offset: Int): Long {
+        return ((buf[offset].toLong() and 0xFFL) shl 24) or
+            ((buf[offset + 1].toLong() and 0xFFL) shl 16) or
+            ((buf[offset + 2].toLong() and 0xFFL) shl 8) or
+            (buf[offset + 3].toLong() and 0xFFL)
     }
 
     private fun forwardDnsUdp(
@@ -810,6 +1132,21 @@ class DnsVpnService : VpnService() {
         for (address in targets) {
             val response = try {
                 forwardToAddress(dnsQuery, address)
+            } catch (_: Throwable) {
+                null
+            }
+            if (response != null) return response
+        }
+        return null
+    }
+
+    private fun forwardDnsTcp(
+        dnsQuery: ByteArray,
+        targets: List<InetAddress>
+    ): ByteArray? {
+        for (address in targets) {
+            val response = try {
+                forwardTcpToAddress(dnsQuery, address)
             } catch (_: Throwable) {
                 null
             }
@@ -830,11 +1167,38 @@ class DnsVpnService : VpnService() {
             socket.soTimeout = DNS_SOCKET_TIMEOUT_MS
             socket.send(DatagramPacket(dnsQuery, dnsQuery.size, address, 53))
 
-            val respBuffer = ByteArray(2048)
+            val respBuffer = ByteArray(UDP_DNS_RECEIVE_BUFFER_BYTES)
             val inPacket = DatagramPacket(respBuffer, respBuffer.size)
             socket.receive(inPacket)
             if (inPacket.length <= 0) return null
             return respBuffer.copyOfRange(0, inPacket.length)
+        }
+    }
+
+    private fun forwardTcpToAddress(dnsQuery: ByteArray, address: InetAddress): ByteArray? {
+        Socket().use { socket ->
+            if (!protect(socket)) {
+                try {
+                    val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                    cm?.activeNetwork?.bindSocket(socket)
+                } catch (_: Throwable) {}
+            }
+            socket.soTimeout = DNS_SOCKET_TIMEOUT_MS
+            socket.connect(InetSocketAddress(address, 53), DNS_SOCKET_TIMEOUT_MS)
+            val out = socket.getOutputStream()
+            val framed = ByteArray(2 + dnsQuery.size)
+            framed[0] = ((dnsQuery.size ushr 8) and 0xFF).toByte()
+            framed[1] = (dnsQuery.size and 0xFF).toByte()
+            System.arraycopy(dnsQuery, 0, framed, 2, dnsQuery.size)
+            out.write(framed)
+            out.flush()
+
+            val dataIn = DataInputStream(socket.getInputStream())
+            val respLen = dataIn.readUnsignedShort()
+            if (respLen <= 0 || respLen > 32768) return null
+            val resp = ByteArray(respLen)
+            dataIn.readFully(resp)
+            return resp
         }
     }
 
@@ -885,7 +1249,7 @@ class DnsVpnService : VpnService() {
         }
     }
 
-    private fun disconnectVpn() {
+    private fun disconnectVpn(waitAsync: Boolean = true) {
         _isRunning.value = false
         _activeServerName.value = "Disconnected"
         val jobToStop = tunnelJob
@@ -893,6 +1257,13 @@ class DnsVpnService : VpnService() {
         val currentSession = activeSession
         currentSession?.wake()
         jobToStop?.cancel()
+        if (!waitAsync) {
+            currentSession?.closeOnce()
+            if (activeSession === currentSession) {
+                activeSession = null
+            }
+            return
+        }
         serviceScope.launch {
             tunnelMutex.withLock {
                 if (jobToStop != null) {
@@ -962,12 +1333,21 @@ class DnsVpnService : VpnService() {
         val stopIntent = Intent(this, DnsVpnService::class.java).apply {
             action = ACTION_STOP
         }
-        val stopPendingIntent = PendingIntent.getService(
-            this,
-            1,
-            stopIntent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
+        val stopPendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            PendingIntent.getForegroundService(
+                this,
+                1,
+                stopIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+        } else {
+            PendingIntent.getService(
+                this,
+                1,
+                stopIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+        }
 
         return NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
             .setContentTitle("Vortex Dns Protection Active")

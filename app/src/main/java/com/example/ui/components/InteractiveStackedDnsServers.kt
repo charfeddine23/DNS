@@ -308,7 +308,9 @@ fun InteractiveStackedDnsServers(
                         color = TextSecondary,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
+                        letterSpacing = 1.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "Hold & drag continuously • Release to activate",
@@ -325,7 +327,7 @@ fun InteractiveStackedDnsServers(
                 IconButton(
                     onClick = onPingAll,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(48.dp)
                         .testTag("ping_all_servers_btn")
                 ) {
                     if (isPinging) {
@@ -347,7 +349,7 @@ fun InteractiveStackedDnsServers(
                 IconButton(
                     onClick = onAutoSelectFastest,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(48.dp)
                         .testTag("auto_select_fastest_btn")
                 ) {
                     Icon(
@@ -361,7 +363,7 @@ fun InteractiveStackedDnsServers(
                 IconButton(
                     onClick = { stepBy(-1) },
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(48.dp)
                         .testTag("stack_prev_btn")
                 ) {
                     Icon(
@@ -374,7 +376,7 @@ fun InteractiveStackedDnsServers(
                 IconButton(
                     onClick = { stepBy(1) },
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(48.dp)
                         .testTag("stack_next_btn")
                 ) {
                     Icon(

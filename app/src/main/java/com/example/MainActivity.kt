@@ -1,6 +1,8 @@
 package com.example
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -12,6 +14,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
@@ -91,6 +95,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -132,11 +137,10 @@ import java.io.File
 
 private data class NavTabSpec(
     val index: Int,
-    val label: String,
+    val labelRes: Int,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
-    val testTag: String,
-    val contentDesc: String
+    val testTag: String
 )
 
 class MainActivity : FragmentActivity() {
@@ -144,13 +148,54 @@ class MainActivity : FragmentActivity() {
     companion object {
         private const val VPN_REQUEST_CODE = 100
         private const val INSTALL_APPS_REQUEST_CODE = 101
+        private const val NOTIFICATION_PERMISSION_REQUEST_CODE = 102
     }
 
     private val viewModel: DnsPulseViewModel by viewModels()
     private var isFullScreenEnabled: Boolean = false
     private var pendingApkInstall: File? = null
+    private var pendingVpnPrepareIntent: Intent? = null
+    private var pendingVpnStartAfterNotificationPrompt: Boolean = false
+    private var hasPromptedNotificationsThisSession: Boolean = false
+
+    private fun needsNotificationPermission(): Boolean {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+    }
 
     fun startVpnWithPermissionCheck(prepareIntent: Intent? = null) {
+        if (needsNotificationPermission() && !hasPromptedNotificationsThisSession) {
+            hasPromptedNotificationsThisSession = true
+            pendingVpnPrepareIntent = prepareIntent
+            pendingVpnStartAfterNotificationPrompt = true
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                NOTIFICATION_PERMISSION_REQUEST_CODE
+            )
+            return
+        }
+        launchVpnPermissionOrService(prepareIntent)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == NOTIFICATION_PERMISSION_REQUEST_CODE && pendingVpnStartAfterNotificationPrompt) {
+            val savedIntent = pendingVpnPrepareIntent
+            pendingVpnStartAfterNotificationPrompt = false
+            pendingVpnPrepareIntent = null
+            launchVpnPermissionOrService(savedIntent)
+        }
+    }
+
+    private fun launchVpnPermissionOrService(prepareIntent: Intent? = null) {
         val intent = prepareIntent ?: try {
             VpnService.prepare(this)
         } catch (e: Exception) {
@@ -632,10 +677,10 @@ private fun FloatingPulseNavBar(
 ) {
     val tabs = remember {
         listOf(
-            NavTabSpec(0, "Shield", Icons.Filled.Home, Icons.Outlined.Home, "nav_item_home", "Shield"),
-            NavTabSpec(1, "Analytics", Icons.Filled.Analytics, Icons.Outlined.Analytics, "nav_item_analytics", "Analytics"),
-            NavTabSpec(2, "Authenticator", Icons.Filled.Fingerprint, Icons.Outlined.Fingerprint, "nav_item_authenticator", "Authenticator"),
-            NavTabSpec(3, "Settings", Icons.Filled.Settings, Icons.Outlined.Settings, "nav_item_settings", "Settings")
+            NavTabSpec(0, R.string.nav_shield, Icons.Filled.Home, Icons.Outlined.Home, "nav_item_home"),
+            NavTabSpec(1, R.string.nav_analytics, Icons.Filled.Analytics, Icons.Outlined.Analytics, "nav_item_analytics"),
+            NavTabSpec(2, R.string.nav_authenticator, Icons.Filled.Fingerprint, Icons.Outlined.Fingerprint, "nav_item_authenticator"),
+            NavTabSpec(3, R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings, "nav_item_settings")
         )
     }
 
@@ -769,9 +814,10 @@ private fun FloatingPulseNavBar(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
+                        val tabLabel = stringResource(tab.labelRes)
                         Icon(
                             imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                            contentDescription = tab.contentDesc,
+                            contentDescription = tabLabel,
                             tint = iconTint,
                             modifier = Modifier
                                 .size(21.dp)
@@ -783,7 +829,7 @@ private fun FloatingPulseNavBar(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = tab.label,
+                            text = tabLabel,
                             color = labelColor,
                             fontSize = 9.sp,
                             letterSpacing = (-0.2).sp,

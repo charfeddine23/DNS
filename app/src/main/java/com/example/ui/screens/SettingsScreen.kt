@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.BuildConfig
 import com.example.R
 import com.example.ui.components.GlassCard
@@ -113,8 +114,12 @@ fun SettingsScreen(
     var showThemeSheet by remember { mutableStateOf(false) }
     var showLiquidGlassLab by remember { mutableStateOf(false) }
     val powerManager = remember { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }
-    val isBatteryUnrestricted = remember(context) {
-        powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
+    var isBatteryUnrestricted by remember(context, powerManager) {
+        mutableStateOf(powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true)
+    }
+    LifecycleResumeEffect(context, powerManager) {
+        isBatteryUnrestricted = powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
+        onPauseOrDispose { }
     }
 
     Box(
@@ -135,13 +140,13 @@ fun SettingsScreen(
                 Column {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Settings & Diagnostics",
+                        text = stringResource(R.string.settings_title),
                         color = TextPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "Configure themes, living aura, and background protection",
+                        text = stringResource(R.string.settings_subtitle),
                         color = TextSecondary,
                         fontSize = 12.sp
                     )
@@ -151,7 +156,7 @@ fun SettingsScreen(
             item {
                 Column {
                     Spacer(modifier = Modifier.height(6.dp))
-                    SectionLabel("NETWORK & SYSTEM")
+                    SectionLabel(stringResource(R.string.settings_section_network))
                 }
             }
 
@@ -177,7 +182,7 @@ fun SettingsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = "Open Network Settings",
+                            contentDescription = stringResource(R.string.settings_network_title),
                             tint = ElectricCyan,
                             modifier = Modifier.size(20.dp)
                         )
@@ -185,13 +190,13 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Android Network & Internet Settings",
+                            text = stringResource(R.string.settings_network_title),
                             color = TextPrimary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
                         )
                         Text(
-                            text = "Inspect native Private DNS system status",
+                            text = stringResource(R.string.settings_network_desc),
                             color = TextSecondary,
                             fontSize = 11.sp
                         )
@@ -204,7 +209,7 @@ fun SettingsScreen(
         item {
             Column {
                 Spacer(modifier = Modifier.height(6.dp))
-                SectionLabel("APPEARANCE & MULTI-THEME ENGINE")
+                SectionLabel(stringResource(R.string.settings_section_appearance))
             }
         }
 
@@ -243,7 +248,7 @@ fun SettingsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Palette,
-                            contentDescription = "Multi-Theme Engine",
+                            contentDescription = stringResource(R.string.settings_multi_theme_title),
                             tint = if (simpleMode) TextSecondary else ElectricCyan,
                             modifier = Modifier.size(22.dp)
                         )
@@ -251,16 +256,16 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Multi-Theme Engine",
+                            text = stringResource(R.string.settings_multi_theme_title),
                             color = TextPrimary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.5.sp
                         )
                         Text(
                             text = if (simpleMode) {
-                                "Paused while Simple Mode is enabled"
+                                stringResource(R.string.settings_multi_theme_paused)
                             } else {
-                                "Active: ${uiState.themeStyle.displayName}"
+                                stringResource(R.string.settings_multi_theme_active_fmt, uiState.themeStyle.displayName)
                             },
                             color = if (simpleMode) TextSecondary else ElectricCyan,
                             fontSize = 11.5.sp,
@@ -316,7 +321,7 @@ fun SettingsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.AutoAwesome,
-                                contentDescription = "Liquid Glass Lab",
+                                contentDescription = stringResource(R.string.settings_liquid_glass_title),
                                 tint = HoloViolet,
                                 modifier = Modifier.size(22.dp)
                             )
@@ -324,13 +329,13 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Liquid Glass Lab",
+                                text = stringResource(R.string.settings_liquid_glass_title),
                                 color = TextPrimary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.5.sp
                             )
                             Text(
-                                text = "AGSL RuntimeShader & Optics Playground",
+                                text = stringResource(R.string.settings_liquid_glass_desc),
                                 color = TextSecondary,
                                 fontSize = 11.5.sp
                             )
@@ -446,7 +451,7 @@ fun SettingsScreen(
         item {
             Column {
                 Spacer(modifier = Modifier.height(6.dp))
-                SectionLabel("ENGINE & AUTOMATION")
+                SectionLabel(stringResource(R.string.settings_section_engine))
             }
         }
 
@@ -462,13 +467,13 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Auto-Start VPN On Device Boot",
+                            text = stringResource(R.string.settings_autostart_title),
                             color = TextPrimary,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp
                         )
                         Text(
-                            text = "Resume local DNS shield automatically on restart",
+                            text = stringResource(R.string.settings_autostart_desc),
                             color = TextSecondary,
                             fontSize = 11.sp
                         )
@@ -493,16 +498,16 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Breathing Aurora & Glow",
+                            text = stringResource(R.string.settings_aurora_title),
                             color = if (simpleMode) TextSecondary else TextPrimary,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp
                         )
                         Text(
                             text = if (simpleMode) {
-                                "Disabled automatically in Simple Mode"
+                                stringResource(R.string.settings_aurora_paused)
                             } else {
-                                "Living atmospheric nebula & energy pulse field"
+                                stringResource(R.string.settings_aurora_desc)
                             },
                             color = TextSecondary,
                             fontSize = 11.sp
@@ -556,7 +561,7 @@ fun SettingsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Tune,
-                            contentDescription = "Background Protection",
+                            contentDescription = stringResource(R.string.settings_keep_alive_title),
                             tint = accent,
                             modifier = Modifier.size(20.dp)
                         )
@@ -564,16 +569,16 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Background Keep-Alive",
+                            text = stringResource(R.string.settings_keep_alive_title),
                             color = TextPrimary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
                         )
                         Text(
                             text = if (isBatteryUnrestricted)
-                                "Unrestricted • Protected from Recent Apps kill"
+                                stringResource(R.string.settings_keep_alive_unrestricted)
                             else
-                                "Tap to set Battery to Unrestricted for OEM ROMs",
+                                stringResource(R.string.settings_keep_alive_restricted),
                             color = if (isBatteryUnrestricted) EmeraldMint else TextSecondary,
                             fontSize = 11.sp
                         )
@@ -586,7 +591,7 @@ fun SettingsScreen(
         item {
             Column {
                 Spacer(modifier = Modifier.height(6.dp))
-                SectionLabel("UPDATES & DEVELOPER")
+                SectionLabel(stringResource(R.string.settings_section_updates))
             }
         }
 
@@ -613,7 +618,7 @@ fun SettingsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.SystemUpdate,
-                            contentDescription = "Check for Updates",
+                            contentDescription = stringResource(R.string.settings_check_updates_title),
                             tint = ElectricCyan,
                             modifier = Modifier.size(20.dp)
                         )
@@ -621,13 +626,13 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Check for Updates",
+                            text = stringResource(R.string.settings_check_updates_title),
                             color = TextPrimary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
                         )
                         Text(
-                            text = "Current version: v${BuildConfig.VERSION_NAME} (GitHub Releases)",
+                            text = stringResource(R.string.settings_check_updates_desc_fmt, BuildConfig.VERSION_NAME),
                             color = TextSecondary,
                             fontSize = 11.sp
                         )

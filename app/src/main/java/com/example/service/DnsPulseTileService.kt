@@ -1,8 +1,13 @@
 package com.example.service
 
+import android.annotation.SuppressLint
+import android.app.PendingIntent
+import android.content.Intent
+import android.net.VpnService
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import com.example.MainActivity
 import com.example.utils.PrivateDnsController
 import com.example.utils.PrivateDnsMode
 
@@ -32,25 +37,24 @@ class DnsPulseTileService : TileService() {
             DnsVpnService.stopVpn(this)
         } else {
             val prepareIntent = try {
-                android.net.VpnService.prepare(this)
+                VpnService.prepare(this)
             } catch (_: Exception) {
                 null
             }
             if (prepareIntent != null) {
-                val launchIntent = android.content.Intent(this, com.example.MainActivity::class.java).apply {
-                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                val launchIntent = Intent(this, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    val pi = android.app.PendingIntent.getActivity(
+                    val pi = PendingIntent.getActivity(
                         this,
                         2,
                         launchIntent,
-                        android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                     )
                     startActivityAndCollapse(pi)
                 } else {
-                    @Suppress("DEPRECATION")
-                    startActivityAndCollapse(launchIntent)
+                    launchLegacyTileActivity(launchIntent)
                 }
             } else {
                 // Start default AdGuard VPN
@@ -65,6 +69,12 @@ class DnsPulseTileService : TileService() {
         updateTileState()
     }
 
+    @Suppress("DEPRECATION")
+    @SuppressLint("StartActivityAndCollapseDeprecated")
+    private fun launchLegacyTileActivity(launchIntent: Intent) {
+        startActivityAndCollapse(launchIntent)
+    }
+
     private fun updateTileState() {
         val tile = qsTile ?: return
         val privateState = PrivateDnsController.getPrivateDnsState(this)
@@ -77,11 +87,13 @@ class DnsPulseTileService : TileService() {
 
         tile.state = if (isActive) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.label = "Vortex Dns"
-        tile.subtitle = when {
-            isAdGuardDoT -> "DoT: AdGuard Active"
-            vpnActive -> "VPN: Active"
-            privateState.mode is PrivateDnsMode.Strict -> "DoT: ${privateState.hostname}"
-            else -> "Off / Auto"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            tile.subtitle = when {
+                isAdGuardDoT -> "DoT: AdGuard Active"
+                vpnActive -> "VPN: Active"
+                privateState.mode is PrivateDnsMode.Strict -> "DoT: ${privateState.hostname}"
+                else -> "Off / Auto"
+            }
         }
         tile.updateTile()
     }

@@ -372,7 +372,7 @@ fun AnalyticsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Shield",
+                                    text = stringResource(R.string.nav_shield),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp
                                 )

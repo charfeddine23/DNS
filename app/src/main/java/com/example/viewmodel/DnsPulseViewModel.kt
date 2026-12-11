@@ -35,6 +35,7 @@ import com.example.utils.UpdateCheckResult
 import com.example.utils.UpdateDownloadState
 import com.example.utils.UpdateManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,6 +90,7 @@ class DnsPulseViewModel(application: Application) : AndroidViewModel(application
     private var updateCheckJob: Job? = null
     private var apkDownloadJob: Job? = null
     private var loadAppsJob: Job? = null
+    private var pingAllJob: Job? = null
     private var lastAutoCheckAtMs: Long = 0L
 
     init {
@@ -423,18 +425,26 @@ class DnsPulseViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun pingAllServers() {
-        viewModelScope.launch(Dispatchers.IO) {
+        pingAllJob?.cancel()
+        var currentJob: Job? = null
+        currentJob = viewModelScope.launch(context = Dispatchers.IO, start = CoroutineStart.LAZY) {
             _uiState.update { it.copy(isPinging = true) }
-            val result = benchmarkDnsServers(_uiState.value.vpnServers)
-
-            _uiState.update { state ->
-                state.copy(
-                    vpnServers = result.updatedServers,
-                    isPinging = false,
-                    livePingMs = result.fastestLatencyMs ?: state.livePingMs
-                )
+            try {
+                val result = benchmarkDnsServers(_uiState.value.vpnServers)
+                _uiState.update { state ->
+                    state.copy(
+                        vpnServers = result.updatedServers,
+                        livePingMs = result.fastestLatencyMs ?: state.livePingMs
+                    )
+                }
+            } finally {
+                if (pingAllJob === currentJob) {
+                    _uiState.update { it.copy(isPinging = false) }
+                }
             }
         }
+        pingAllJob = currentJob
+        currentJob.start()
     }
 
     fun autoSelectFastestServer() {

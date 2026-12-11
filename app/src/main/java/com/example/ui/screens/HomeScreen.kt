@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -51,11 +52,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.model.DnsEngineMode
 import com.example.ui.components.DnsServerCard
 import com.example.ui.components.GlassCard
@@ -96,7 +99,7 @@ fun HomeScreen(
     }
 
     val activeDisplayTarget = if (uiState.engineMode == DnsEngineMode.PRIVATE_DNS) {
-        uiState.privateDnsState.hostname ?: "System Auto"
+        uiState.privateDnsState.hostname ?: stringResource(R.string.home_system_auto)
     } else {
         uiState.activeVpnServerName
     }
@@ -175,7 +178,7 @@ fun HomeScreen(
                                 letterSpacing = 1.4.sp
                             )
                             Text(
-                                text = "Autonomous Cyber Shield",
+                                text = stringResource(R.string.home_tagline),
                                 color = TextSecondary,
                                 fontSize = 11.sp
                             )
@@ -274,9 +277,9 @@ fun HomeScreen(
                             Column {
                                 Text(
                                     text = if (uiState.engineMode == DnsEngineMode.PRIVATE_DNS)
-                                        "ENCRYPTED DoT ENDPOINT"
+                                        stringResource(R.string.home_endpoint_dot)
                                     else
-                                        "LOCAL VPN TUNNEL NODE",
+                                        stringResource(R.string.home_endpoint_vpn),
                                     color = TextSecondary,
                                     fontSize = 9.5.sp,
                                     fontWeight = FontWeight.Bold,
@@ -297,15 +300,21 @@ fun HomeScreen(
                         val displayPing = uiState.livePingMs ?: fastestMs
                         Box(
                             modifier = Modifier
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(ElectricCyan.copy(alpha = 0.14f))
                                 .border(1.dp, ElectricCyan.copy(alpha = 0.30f), RoundedCornerShape(10.dp))
                                 .clickable { viewModel.pingAllServers() }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                .testTag("telemetry_ping_pill")
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .testTag("telemetry_ping_pill"),
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (displayPing != null && displayPing > 0) "$displayPing ms" else "Ping",
+                                text = if (displayPing != null && displayPing > 0) {
+                                    stringResource(R.string.home_ping_ms_fmt, displayPing)
+                                } else {
+                                    stringResource(R.string.home_ping_label)
+                                },
                                 color = ElectricCyan,
                                 fontSize = 11.5.sp,
                                 fontFamily = FontFamily.Monospace,
@@ -430,7 +439,7 @@ private fun EngineSegmentedSlider(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Private DNS (DoT)",
+                        text = stringResource(R.string.home_mode_private_dns),
                         color = if (selectedIndex == 0) TextPrimary else TextSecondary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp
@@ -460,7 +469,7 @@ private fun EngineSegmentedSlider(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Local VPN Tunnel",
+                        text = stringResource(R.string.home_mode_local_vpn),
                         color = if (selectedIndex == 1) TextPrimary else TextSecondary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp
@@ -554,7 +563,7 @@ private fun UiModeHeaderSwitcher(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Simple",
+                        text = stringResource(R.string.home_mode_simple),
                         color = if (isSimpleMode) TextPrimary else TextSecondary,
                         fontSize = 10.5.sp,
                         fontWeight = if (isSimpleMode) FontWeight.Bold else FontWeight.Medium,
@@ -576,7 +585,7 @@ private fun UiModeHeaderSwitcher(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Pro",
+                        text = stringResource(R.string.home_mode_pro),
                         color = if (!isSimpleMode) TextPrimary else TextSecondary,
                         fontSize = 10.5.sp,
                         fontWeight = if (!isSimpleMode) FontWeight.Bold else FontWeight.Medium,

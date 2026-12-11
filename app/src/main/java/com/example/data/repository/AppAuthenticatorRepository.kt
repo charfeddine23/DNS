@@ -8,6 +8,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.provider.Settings
 import android.text.TextUtils
+import androidx.core.content.edit
 import com.example.data.model.AppAuthenticatorConfig
 import com.example.data.model.InstalledAppItem
 import com.example.service.AppLockAccessibilityService
@@ -69,7 +70,7 @@ class AppAuthenticatorRepository private constructor(
                 lastUnlockedPkg = null
                 lastUnlockedAtMs = 0L
             }
-            prefs.edit().putBoolean(KEY_MASTER_GUARD, enabled).apply()
+            prefs.edit { putBoolean(KEY_MASTER_GUARD, enabled) }
             snapshot = buildConfigLocked()
         }
         _configFlow.value = snapshot
@@ -96,7 +97,7 @@ class AppAuthenticatorRepository private constructor(
                     lastUnlockedAtMs = 0L
                 }
             }
-            prefs.edit().putStringSet(KEY_PROTECTED_PACKAGES, protectedPackages.toSet()).apply()
+            prefs.edit { putStringSet(KEY_PROTECTED_PACKAGES, protectedPackages.toSet()) }
             snapshot = buildConfigLocked()
         }
         _configFlow.value = snapshot
@@ -106,7 +107,7 @@ class AppAuthenticatorRepository private constructor(
         val snapshot: AppAuthenticatorConfig
         synchronized(lock) {
             relockTimeoutSeconds = seconds.coerceAtLeast(0)
-            prefs.edit().putInt(KEY_RELOCK_TIMEOUT_SEC, relockTimeoutSeconds).apply()
+            prefs.edit { putInt(KEY_RELOCK_TIMEOUT_SEC, relockTimeoutSeconds) }
             snapshot = buildConfigLocked()
         }
         _configFlow.value = snapshot
@@ -137,7 +138,7 @@ class AppAuthenticatorRepository private constructor(
         val snapshot: AppAuthenticatorConfig
         synchronized(lock) {
             allowDeviceCredentialFallback = allowed
-            prefs.edit().putBoolean(KEY_ALLOW_CREDENTIAL_FALLBACK, allowed).apply()
+            prefs.edit { putBoolean(KEY_ALLOW_CREDENTIAL_FALLBACK, allowed) }
             snapshot = buildConfigLocked()
         }
         _configFlow.value = snapshot
@@ -345,7 +346,7 @@ class AppAuthenticatorRepository private constructor(
                 instantIdleDeadlines[packageName] = Long.MAX_VALUE
             }
             totalUnlockCount++
-            prefs.edit().putLong(KEY_TOTAL_UNLOCKS, totalUnlockCount).apply()
+            prefs.edit { putLong(KEY_TOTAL_UNLOCKS, totalUnlockCount) }
             snapshot = buildConfigLocked()
         }
         _configFlow.value = snapshot
@@ -355,7 +356,7 @@ class AppAuthenticatorRepository private constructor(
         val snapshot: AppAuthenticatorConfig
         synchronized(lock) {
             totalInterceptionCount++
-            prefs.edit().putLong(KEY_TOTAL_INTERCEPTIONS, totalInterceptionCount).apply()
+            prefs.edit { putLong(KEY_TOTAL_INTERCEPTIONS, totalInterceptionCount) }
             snapshot = buildConfigLocked()
         }
         _configFlow.value = snapshot
@@ -425,7 +426,7 @@ class AppAuthenticatorRepository private constructor(
 
     private fun persistAppTimeoutsLocked() {
         val encoded = appRelockTimeouts.entries.mapTo(HashSet()) { (pkg, sec) -> "$pkg|$sec" }
-        prefs.edit().putStringSet(KEY_APP_RELOCK_TIMEOUTS, encoded).apply()
+        prefs.edit { putStringSet(KEY_APP_RELOCK_TIMEOUTS, encoded) }
     }
 
     private fun loadFromPrefs() {

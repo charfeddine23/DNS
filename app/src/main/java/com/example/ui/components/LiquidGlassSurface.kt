@@ -348,40 +348,40 @@ fun LiquidGlassSurface(
             val spec = optics.specularRim.coerceIn(0f, 1f)
             val glow = optics.accentGlow.coerceIn(0f, 1f)
 
-            // Layer 3: Multi-stop dark obsidian scrim with soft top specular sheen
+            // Layer 3: Clean obsidian optical scrim preserving backdrop contrast
             drawRect(
                 brush = Brush.verticalGradient(
-                    0.0f to Color(0xFF1E2638).copy(alpha = (scrim * 0.72f + 0.04f).coerceAtMost(0.75f)),
-                    0.35f to Color(0xFF0E131F).copy(alpha = scrim),
-                    1.0f to Color(0xFF070A12).copy(alpha = (scrim + 0.10f).coerceAtMost(0.82f))
+                    0.0f to Color(0xFF1D273B).copy(alpha = (scrim * 0.78f).coerceAtMost(0.68f)),
+                    0.45f to Color(0xFF0D1320).copy(alpha = (scrim * 0.88f).coerceAtMost(0.72f)),
+                    1.0f to Color(0xFF070B14).copy(alpha = (scrim * 1.04f).coerceAtMost(0.78f))
                 )
             )
 
-            // Subtle upper-left specular reflection wash across curved glass dome
+            // Crisp top-leading specular dome sheen
             if (spec > 0.01f) {
                 drawRect(
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.09f * spec),
-                            optics.accentColor.copy(alpha = 0.04f * glow),
+                            Color.White.copy(alpha = 0.12f * spec),
+                            optics.accentColor.copy(alpha = 0.05f * glow),
                             Color.Transparent
                         ),
                         start = Offset.Zero,
-                        end = Offset(size.width * 0.65f, size.height * 0.55f)
+                        end = Offset(size.width * 0.6f, size.height * 0.5f)
                     )
                 )
             }
 
-            // Layer 4: Inner depth / refraction-like secondary wall bevel (1.6dp inset)
-            val innerInset = 1.6.dp.toPx()
+            // Layer 4: Fine inner refraction bevel (1.25dp inset)
+            val innerInset = 1.25.dp.toPx()
             val innerCr = (cr - innerInset).coerceAtLeast(0f)
             if (size.width > innerInset * 4f && size.height > innerInset * 4f) {
                 drawRoundRect(
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.22f * spec),
-                            optics.accentColor.copy(alpha = 0.26f * glow),
-                            Color.Black.copy(alpha = 0.35f)
+                            Color.White.copy(alpha = 0.24f * spec),
+                            optics.accentColor.copy(alpha = 0.22f * glow),
+                            Color.White.copy(alpha = 0.04f * spec)
                         ),
                         start = Offset.Zero,
                         end = Offset(size.width, size.height)
@@ -389,19 +389,19 @@ fun LiquidGlassSurface(
                     topLeft = Offset(innerInset, innerInset),
                     size = Size(size.width - innerInset * 2f, size.height - innerInset * 2f),
                     cornerRadius = CornerRadius(innerCr, innerCr),
-                    style = Stroke(width = 1.0.dp.toPx())
+                    style = Stroke(width = 0.9.dp.toPx())
                 )
             }
 
-            // Layer 5: Directional Specular Rim Border (bright top/leading edge, subtle bottom/trailing falloff)
-            val borderStrokePx = 1.35.dp.toPx()
+            // Layer 5: Directional Specular Rim Border (bright top-leading highlight, smooth trailing falloff)
+            val borderStrokePx = 1.25.dp.toPx()
             val halfStroke = borderStrokePx * 0.5f
             drawRoundRect(
                 brush = Brush.linearGradient(
-                    0.00f to Color.White.copy(alpha = 0.72f * spec),
-                    0.26f to Color(0xFFD8EAFF).copy(alpha = (0.34f * spec + 0.16f * glow).coerceAtMost(0.85f)),
-                    0.62f to optics.accentColor.copy(alpha = 0.18f * glow + 0.06f * spec),
-                    1.00f to Color.White.copy(alpha = 0.14f * spec)
+                    0.00f to Color.White.copy(alpha = 0.82f * spec),
+                    0.22f to Color(0xFFDCEEFF).copy(alpha = (0.38f * spec + 0.16f * glow).coerceAtMost(0.90f)),
+                    0.58f to optics.accentColor.copy(alpha = 0.20f * glow + 0.06f * spec),
+                    1.00f to Color.White.copy(alpha = 0.18f * spec)
                 ),
                 topLeft = Offset(halfStroke, halfStroke),
                 size = Size(

@@ -14,6 +14,7 @@ import android.provider.MediaStore
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
+import androidx.core.net.toUri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -363,7 +364,7 @@ object UpdateManager {
             GitHubReleaseInfo(
                 tagName = tagName,
                 normalizedVersion = candidateVersion,
-                releaseNotes = "New update $tagName is available for DNS Pulse.",
+                releaseNotes = "New update $tagName is available for Vortex Dns.",
                 apkAssetName = apkName,
                 apkDownloadUrl = "https://github.com$relativeHref",
                 apkSizeBytes = 0L
@@ -830,11 +831,7 @@ object UpdateManager {
                     throw IOException("Server returned HTML instead of APK package")
                 }
 
-                val headerLength = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    conn.contentLengthLong
-                } else {
-                    conn.contentLength.toLong()
-                }
+                val headerLength = conn.contentLengthLong
                 val totalBytes = headerLength.takeIf { it > 0L } ?: fallbackTotalBytes
 
                 conn.inputStream.use { input ->
@@ -1164,7 +1161,7 @@ object UpdateManager {
     }
 
     fun launchUninstallCurrentApp(context: Context): Boolean {
-        val packageUri = Uri.parse("package:${context.packageName}")
+        val packageUri = "package:${context.packageName}".toUri()
         val deleteIntent = Intent(Intent.ACTION_DELETE, packageUri).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -1187,7 +1184,7 @@ object UpdateManager {
     fun openReleaseInBrowser(context: Context, rawUrl: String): Boolean {
         if (!isTrustedGithubUrl(rawUrl)) return false
         return try {
-            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl)).apply {
+            val viewIntent = Intent(Intent.ACTION_VIEW, rawUrl.toUri()).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(viewIntent)
@@ -1209,7 +1206,7 @@ object UpdateManager {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}")
+                "package:${context.packageName}".toUri()
             )
         } else {
             Intent(Settings.ACTION_SECURITY_SETTINGS)
